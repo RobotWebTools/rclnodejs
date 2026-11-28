@@ -1,7 +1,8 @@
 declare module 'rclnodejs' {
   /**
    * A wrapper that provides RxJS Observable support for ROS 2 subscriptions.
-   * This class wraps a standard Subscription and emits messages through an Observable.
+   * The node owns the underlying subscription and completes the observable
+   * when that subscription or the node is destroyed.
    */
   class ObservableSubscription<T = any> {
     /**
@@ -21,13 +22,16 @@ declare module 'rclnodejs' {
     readonly topic: string;
 
     /**
-     * Check if this observable subscription has been destroyed.
+     * Check if the underlying subscription has been destroyed, including by
+     * node teardown.
      */
     readonly isDestroyed: boolean;
 
     /**
-     * Complete the observable and clean up resources.
-     * After calling this, no more messages will be emitted.
+     * Destroy the underlying ROS 2 subscription through its node and complete
+     * the observable. Destruction is idempotent and can be retried if handle
+     * synchronization fails before native cleanup.
+     * Unsubscribing from the observable alone does not destroy the subscription.
      */
     complete(): void;
 

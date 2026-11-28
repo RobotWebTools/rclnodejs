@@ -432,6 +432,8 @@ declare module 'rclnodejs' {
     /**
      * Create a Subscription that returns an RxJS Observable.
      * This allows using reactive programming patterns with ROS 2 messages.
+     * The node owns the underlying subscription and completes the observable
+     * when that subscription or the node is destroyed.
      *
      * @param typeClass - Type of ROS messages the subscription will subscribe to.
      * @param topic - Name of the topic the subscription will subscribe to.
