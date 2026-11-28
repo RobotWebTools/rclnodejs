@@ -15,6 +15,8 @@
 import assert from 'assert';
 import { execFile } from 'node:child_process';
 import rclnodejs from '../index.js';
+import sinon from 'sinon';
+import nativeLoader from '../lib/native_loader.js';
 
 describe('context test suite', function () {
   this.timeout(60 * 1000);
@@ -94,6 +96,97 @@ describe('context test suite', function () {
       assert.ok(publisher.isDestroyed());
     }
     assert.doesNotThrow(() => context.shutdown());
+  });
+
+  it('rejects native node allocation during reentrant context shutdown', async function () {
+    const context = new rclnodejs.Context();
+    await rclnodejs.init(context);
+    const previous = new rclnodejs.Node('previous_node', '', context);
+    const node = new rclnodejs.Node('reentrant_context', '', context);
+    const next = new rclnodejs.Node('next_node', '', context);
+    const sandbox = sinon.createSandbox();
+    let rateRejection;
+    let callbacks = 0;
+    let startAttempts = 0;
+    try {
+      const subscription = node.createSubscription(
+        'std_msgs/msg/String',
+        'context_teardown_topic',
+        () => {}
+      );
+      const createNode = sandbox
+        .stub(nativeLoader, 'createNode')
+        .throws(new Error('Unexpected native node allocation during shutdown'));
+      const createGuard = sandbox
+        .stub(nativeLoader, 'createGuardCondition')
+        .throws(
+          new Error('Unexpected native guard allocation during shutdown')
+        );
+      const finalize = subscription.finalizeDestruction.bind(subscription);
+      Object.defineProperty(subscription, 'finalizeDestruction', {
+        configurable: true,
+        value: () => {
+          if (subscription.isDestroyed()) return;
+          finalize();
+          callbacks++;
+          context.shutdown();
+          assert.strictEqual(context.isShutdown(), false);
+          assert.strictEqual(context.isValid(), true);
+          for (const target of [previous, next]) {
+            Object.defineProperty(target, 'start', {
+              configurable: true,
+              value: () => startAttempts++,
+            });
+            assert.throws(
+              () => target.createGuardCondition(() => {}),
+              /destroyed|shutting down/
+            );
+            assert.throws(() => target.spin(-1), /destroyed|shutting down/);
+            assert.throws(() => target.spinOnce(0), /destroyed|shutting down/);
+          }
+          rateRejection = assert.rejects(
+            next.createRate(10),
+            /context is shutting down/
+          );
+          for (const create of [
+            () => new rclnodejs.Node('blocked_node', '', context),
+            () => rclnodejs.createNode('blocked_factory_node', '', context),
+          ]) {
+            assert.throws(create, /Context that is shutting down/);
+          }
+        },
+      });
+      node.spin(-1);
+      context.shutdown();
+      await rateRejection;
+
+      assert.strictEqual(createNode.callCount, 0);
+      assert.strictEqual(createGuard.callCount, 0);
+      assert.strictEqual(startAttempts, 0);
+      assert.strictEqual(callbacks, 1);
+      assert.strictEqual(context.isShutdown(), true);
+      assert.strictEqual(context.isValid(), false);
+      assert.strictEqual(context.nodes.length, 0);
+      assert.strictEqual(node.spinning, false);
+      assert.strictEqual(subscription.isDestroyed(), true);
+      for (const target of [previous, next]) {
+        assert.strictEqual(target.spinning, false);
+        for (const entities of Object.values(
+          target._entityRegistry.collections
+        )) {
+          assert.strictEqual(entities.length, 0);
+        }
+      }
+    } finally {
+      sandbox.restore();
+      for (const target of [previous, next]) {
+        delete target.start;
+        if (target.spinning) target.stop();
+        target.destroy();
+      }
+      node.destroy();
+      context.shutdown();
+    }
   });
 
   it('context domain id', async function () {

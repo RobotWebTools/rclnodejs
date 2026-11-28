@@ -16,6 +16,7 @@ import assert from 'assert';
 import childProcess from 'child_process';
 import sinon from 'sinon';
 import rclnodejs from '../index.js';
+import nativeLoader from '../lib/native_loader.js';
 import Entity from '../lib/entity.js';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -107,6 +108,139 @@ describe('Node & Entity destroy testing', function () {
       }
     } finally {
       delete node.syncHandles;
+      node.destroy();
+    }
+  });
+
+  it('rejects entity creation and spin restarts during and after node teardown', async function () {
+    const node = rclnodejs.createNode('reentrant_teardown');
+    const sandbox = sinon.createSandbox();
+    let unregisteredGuard;
+    let rateRejection;
+    let releases = 0;
+    let startAttempts = 0;
+    try {
+      const subscription = node.createSubscription(
+        'std_msgs/msg/String',
+        'reentrant_teardown_topic',
+        () => {}
+      );
+      Object.defineProperty(node, '_registerEntity', {
+        configurable: true,
+        value: (kind, entity) => entity,
+      });
+      unregisteredGuard = node.createGuardCondition(() => {});
+      delete node._registerEntity;
+      const release = unregisteredGuard.handle.release.bind(
+        unregisteredGuard.handle
+      );
+      Object.defineProperty(unregisteredGuard.handle, 'release', {
+        configurable: true,
+        value: () => {
+          releases++;
+          release();
+        },
+      });
+      const creators = [
+        'createPublisher',
+        'createSubscription',
+        'createClient',
+        'createService',
+        'createTimer',
+        'createGuardCondition',
+      ].map((name) =>
+        sandbox
+          .stub(nativeLoader, name)
+          .throws(new Error('Unexpected native allocation during teardown'))
+      );
+      const factories = [
+        () => node.createPublisher('std_msgs/msg/String', 'blocked_pub'),
+        () =>
+          node.createSubscription(
+            'std_msgs/msg/String',
+            'blocked_sub',
+            () => {}
+          ),
+        () =>
+          node.createObservableSubscription(
+            'std_msgs/msg/String',
+            'blocked_observable'
+          ),
+        () =>
+          node.createClient(
+            'example_interfaces/srv/AddTwoInts',
+            'blocked_client'
+          ),
+        () =>
+          node.createService(
+            'example_interfaces/srv/AddTwoInts',
+            'blocked_service',
+            () => {}
+          ),
+        () => node.createTimer(1000000000n, () => {}),
+        () => node.createGuardCondition(() => {}),
+      ];
+      const finalize = subscription.finalizeDestruction.bind(subscription);
+      Object.defineProperty(subscription, 'finalizeDestruction', {
+        configurable: true,
+        value: () => {
+          if (subscription.isDestroyed()) return;
+          finalize();
+          node.destroy();
+          assert.throws(
+            () => node._registerEntity('guards', unregisteredGuard),
+            /Cannot create entities while the node is being destroyed/
+          );
+          for (const create of factories) {
+            assert.throws(
+              create,
+              /Cannot create entities while the node is being destroyed/
+            );
+          }
+          rateRejection = assert.rejects(
+            node.createRate(10),
+            /Cannot create entities while the node is being destroyed/
+          );
+          Object.defineProperty(node, 'start', {
+            configurable: true,
+            value: () => startAttempts++,
+          });
+          for (const spin of [() => node.spin(-1), () => node.spinOnce(0)]) {
+            assert.throws(
+              spin,
+              /Cannot spin a node while it is being destroyed/
+            );
+          }
+        },
+      });
+      node.spin(-1);
+      node.destroy();
+      await rateRejection;
+
+      for (const create of factories) {
+        assert.throws(create, /has been destroyed/);
+      }
+      await assert.rejects(node.createRate(10), /has been destroyed/);
+      assert.throws(() => node.spin(-1), /has been destroyed/);
+      assert.throws(() => node.spinOnce(0), /has been destroyed/);
+      assert.strictEqual(startAttempts, 0);
+      assert.strictEqual(node.spinning, false);
+      assert.strictEqual(releases, 1);
+      for (const create of creators) {
+        assert.strictEqual(create.callCount, 0);
+      }
+      for (const entities of Object.values(node._entityRegistry.collections)) {
+        assert.strictEqual(entities.length, 0);
+      }
+    } finally {
+      sandbox.restore();
+      delete node.start;
+      delete node._registerEntity;
+      if (unregisteredGuard) {
+        delete unregisteredGuard.handle.release;
+        node.destroyGuardCondition(unregisteredGuard);
+      }
+      if (node.spinning) node.stop();
       node.destroy();
     }
   });

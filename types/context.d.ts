@@ -75,6 +75,8 @@ declare module 'rclnodejs' {
 
     /**
      * Shutdown the context, includes destroying all nodes.
+     * Reentrant shutdown is ignored, and node creation is rejected while
+     * shutdown is in progress.
      */
     shutdown(): void;
 

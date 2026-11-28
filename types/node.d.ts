@@ -329,7 +329,7 @@ declare module 'rclnodejs' {
      * reported through Node.js uncaught exception handling.
      * @param node - The node to be spun up.
      * @param - Timeout to wait in milliseconds. Block forever if negative. Don't wait if 0.
-     * @throws Error if the node is already spinning or native executor cleanup is still in progress.
+     * @throws Error if the node or context is being destroyed or already destroyed, the node is already spinning, or native executor cleanup is still in progress.
      */
     spin(timeout?: number): void;
 
@@ -339,7 +339,7 @@ declare module 'rclnodejs' {
      * A synchronous callback exception stops the current ready batch and is thrown to the caller.
      * @param node - The node to be spun.
      * @param  - Timeout to wait in milliseconds. Block forever if negative. Don't wait if 0.
-     * @throws An error if the node is already spinning or native executor cleanup is still in progress.
+     * @throws An error if the node or context is being destroyed or already destroyed, the node is already spinning, or native executor cleanup is still in progress.
      */
     spinOnce(timeout?: number): void;
 
@@ -530,6 +530,8 @@ declare module 'rclnodejs' {
      * Destroy all entities allocated by this node, including
      * Timers, Publishers, Subscriptions, Clients, Services
      * and Timers.
+     * Reentrant destruction is ignored. New entities and spinning are rejected
+     * during and after node destruction, and while its context is shutting down.
      */
     destroy(): void;
 
