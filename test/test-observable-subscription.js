@@ -15,8 +15,10 @@
 import assert from 'assert';
 import rclnodejs from '../index.js';
 import rxjs from 'rxjs';
+import DistroUtils from '../lib/distro.js';
+import { SubscriptionEventCallbacks } from '../lib/event_handler.js';
 
-const { take, map, filter, toArray } = rxjs;
+const { take, map, filter, toArray, finalize } = rxjs;
 
 describe('rclnodejs observable subscription test suite', function () {
   this.timeout(60 * 1000);
@@ -32,6 +34,8 @@ describe('rclnodejs observable subscription test suite', function () {
   it('createObservableSubscription returns an ObservableSubscription', function () {
     const node = new rclnodejs.Node('test_node');
     const String = 'std_msgs/msg/String';
+    const subscriptions = node._subscriptions;
+    const subscriptionCount = subscriptions.length;
 
     const obsSub = node.createObservableSubscription(String, 'test_topic');
 
@@ -40,6 +44,8 @@ describe('rclnodejs observable subscription test suite', function () {
     assert.ok(obsSub.subscription, 'Should have a subscription property');
     assert.ok(obsSub.topic.includes('test_topic'));
     assert.strictEqual(obsSub.isDestroyed, false);
+    assert.strictEqual(subscriptions.length, subscriptionCount + 1);
+    assert.ok(subscriptions.includes(obsSub.subscription));
 
     node.destroy();
   });
@@ -209,16 +215,138 @@ describe('rclnodejs observable subscription test suite', function () {
 
   it('underlying subscription can be destroyed via node', function () {
     const node = new rclnodejs.Node('test_node');
-    const String = 'std_msgs/msg/String';
+    try {
+      const obsSub = node.createObservableSubscription(
+        'std_msgs/msg/String',
+        'destroy_sub_test_topic'
+      );
+      let completions = 0;
+      obsSub.observable.subscribe({
+        complete: () => completions++,
+      });
 
-    const obsSub = node.createObservableSubscription(
-      String,
-      'destroy_sub_test_topic'
-    );
+      node.destroySubscription(obsSub.subscription);
+      obsSub.destroy();
+      obsSub.complete();
 
-    node.destroySubscription(obsSub.subscription);
+      assert.strictEqual(obsSub.isDestroyed, true);
+      assert.strictEqual(completions, 1);
+      assert.ok(!node._subscriptions.includes(obsSub.subscription));
+    } finally {
+      node.destroy();
+    }
+  });
 
-    node.destroy();
+  it('node teardown completes observables after entity cleanup and runs finalizers once', function () {
+    const node = new rclnodejs.Node('test_node');
+    const subscriptions = node._subscriptions;
+    try {
+      let eventCallbacks;
+      if (DistroUtils.getDistroId() >= DistroUtils.getDistroId('jazzy')) {
+        eventCallbacks = new SubscriptionEventCallbacks();
+        eventCallbacks.deadline = () => {};
+      }
+      const observables = ['first', 'second'].map((name) =>
+        node.createObservableSubscription(
+          'std_msgs/msg/String',
+          `node_teardown_${name}`,
+          undefined,
+          eventCallbacks
+        )
+      );
+      const events = observables.flatMap(
+        (obsSub) => obsSub.subscription.events || []
+      );
+      const completions = [];
+      let finalizations = 0;
+      for (const obsSub of observables) {
+        obsSub.observable
+          .pipe(
+            finalize(() => {
+              finalizations++;
+              obsSub.destroy();
+            })
+          )
+          .subscribe({
+            complete: () => {
+              completions.push({
+                destroyed: obsSub.isDestroyed,
+                registered: subscriptions.includes(obsSub.subscription),
+                eventsDestroyed: events.every((event) => event.isDestroyed()),
+              });
+            },
+          });
+      }
+      node.spin(-1);
+      node.destroy();
+      for (const obsSub of observables) {
+        obsSub.destroy();
+        obsSub.complete();
+      }
+
+      assert.strictEqual(node.spinning, false);
+      assert.strictEqual(subscriptions.length, 0);
+      assert.strictEqual(completions.length, observables.length);
+      assert.strictEqual(finalizations, observables.length);
+      for (const completion of completions) {
+        assert.deepStrictEqual(completion, {
+          destroyed: true,
+          registered: false,
+          eventsDestroyed: true,
+        });
+      }
+    } finally {
+      node.destroy();
+    }
+  });
+
+  it('retries destruction after handle synchronization fails', function () {
+    const node = new rclnodejs.Node('test_node');
+    let obsSub;
+    try {
+      obsSub = node.createObservableSubscription(
+        'std_msgs/msg/String',
+        'retry_destruction_topic'
+      );
+      let completions = 0;
+      obsSub.observable.subscribe({
+        complete: () => completions++,
+      });
+      node.spin(-1);
+      const nativeSync = node.syncHandles.bind(node);
+      let synchronizations = 0;
+      Object.defineProperty(node, 'syncHandles', {
+        configurable: true,
+        value: () => {
+          synchronizations++;
+          if (synchronizations === 1) {
+            throw new Error('Injected handle synchronization failure');
+          }
+          nativeSync();
+        },
+      });
+
+      assert.throws(
+        () => obsSub.destroy(),
+        /Injected handle synchronization failure/
+      );
+      assert.strictEqual(obsSub.isDestroyed, false);
+      assert.strictEqual(obsSub.subscription.isDestroyed(), false);
+      assert.strictEqual(completions, 0);
+
+      obsSub.destroy();
+      obsSub.complete();
+
+      assert.strictEqual(obsSub.isDestroyed, true);
+      assert.strictEqual(obsSub.subscription.isDestroyed(), true);
+      assert.strictEqual(completions, 1);
+      assert.strictEqual(synchronizations, 2);
+      assert.ok(!node._subscriptions.includes(obsSub.subscription));
+    } finally {
+      delete node.syncHandles;
+      if (obsSub) node.destroySubscription(obsSub.subscription);
+      node.destroy();
+    }
   });
 
   // Regression test: destroy()/complete() used to only complete the RxJS
