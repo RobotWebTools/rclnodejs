@@ -45,6 +45,12 @@ namespace rclnodejs {
 namespace {
 
 #ifdef _WIN32
+bool NativeDiagnosticsEnabled() {
+  const char* enabled = getenv("RCLNODEJS_ACTION_DIAGNOSTICS");
+  return enabled &&
+         (strcmp(enabled, "1") == 0 || strcmp(enabled, "native") == 0);
+}
+
 void PrintDiagnosticAddress(const void* address) {
   MEMORY_BASIC_INFORMATION memory = {};
   char module_path[MAX_PATH] = {};
@@ -95,8 +101,7 @@ LONG CALLBACK TraceNativeException(EXCEPTION_POINTERS* exception) {
 }
 
 void InstallNativeDiagnostics(Napi::Env env) {
-  const char* enabled = getenv("RCLNODEJS_ACTION_DIAGNOSTICS");
-  if (!enabled || strcmp(enabled, "1") != 0) return;
+  if (!NativeDiagnosticsEnabled()) return;
   static std::once_flag installed;
   std::call_once(installed, [env]() mutable {
     void* handler = AddVectoredExceptionHandler(1, TraceNativeException);
@@ -110,6 +115,8 @@ void InstallNativeDiagnostics(Napi::Env env) {
           RemoveVectoredExceptionHandler(registration);
         },
         handler);
+    fprintf(stderr, "[native-diag] first-chance handler installed\n");
+    fflush(stderr);
   });
 }
 #endif
@@ -400,8 +407,7 @@ void Executor::DoWork(uv_async_t* handle) {
     Napi::Error::Fatal("Executor::DoWork", error.what());
   } catch (...) {
 #ifdef _WIN32
-    const char* diagnostics = getenv("RCLNODEJS_ACTION_DIAGNOSTICS");
-    if (diagnostics && strcmp(diagnostics, "1") == 0) {
+    if (NativeDiagnosticsEnabled()) {
       fprintf(stderr, "[native-diag] executor catch-all exception\n");
       PrintDiagnosticStack();
     }
