@@ -878,13 +878,29 @@ describe('Spin testing', function () {
     it('reports guard initialization failure without marking the node as spinning', function (done) {
       runInChild(
         `
-          context.shutdown();
-          assert.throws(
-            () => node.spin(-1),
-            /Failed to initialize executor guard condition/
-          );
-          assert.equal(node.spinning, false);
+          const invalidContext = new rclnodejs.Context();
+          const nativeStart = node.start.bind(node);
+          try {
+            Object.defineProperty(node, 'start', {
+              configurable: true,
+              value: (_contextHandle, timeout) =>
+                nativeStart(invalidContext.handle, timeout),
+            });
+            for (let attempt = 0; attempt < 2; attempt++) {
+              assert.throws(
+                () => node.spin(-1),
+                /Failed to initialize executor guard condition/
+              );
+              assert.equal(node.spinning, false);
+            }
+          } finally {
+            delete node.start;
+            invalidContext.shutdown();
+          }
+          node.spin(-1);
+          assert.equal(node.spinning, true);
           node.stop();
+          assert.equal(node.spinning, false);
         `,
         done
       );
