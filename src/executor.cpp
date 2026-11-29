@@ -20,6 +20,16 @@
 #include <string>
 #include <utility>
 
+#ifdef _WIN32
+#include <windows.h>
+
+#include <cinttypes>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#endif
+
 #include "handle_manager.h"
 #include "macros.h"
 #include "rcl_bindings.h"
@@ -33,6 +43,76 @@
 namespace rclnodejs {
 
 namespace {
+
+#ifdef _WIN32
+void PrintDiagnosticAddress(const void* address) {
+  MEMORY_BASIC_INFORMATION memory = {};
+  char module_path[MAX_PATH] = {};
+  if (VirtualQuery(address, &memory, sizeof(memory)) == 0 ||
+      GetModuleFileNameA(static_cast<HMODULE>(memory.AllocationBase),
+                         module_path, MAX_PATH) == 0) {
+    fprintf(stderr, "[native-diag] address=%p module=unknown\n", address);
+    return;
+  }
+  const char* name = strrchr(module_path, '\\');
+  const auto offset = reinterpret_cast<uintptr_t>(address) -
+                      reinterpret_cast<uintptr_t>(memory.AllocationBase);
+  fprintf(stderr,
+          "[native-diag] address=%p module=%s offset=0x%" PRIxPTR "\n",
+          address, name ? name + 1 : module_path, offset);
+}
+
+void PrintDiagnosticStack() {
+  void* frames[32] = {};
+  const USHORT count = CaptureStackBackTrace(0, 32, frames, nullptr);
+  for (USHORT index = 0; index < count; ++index) {
+    fprintf(stderr, "[native-diag] frame=%u\n",
+            static_cast<unsigned>(index));
+    PrintDiagnosticAddress(frames[index]);
+  }
+  fflush(stderr);
+}
+
+LONG CALLBACK TraceNativeException(EXCEPTION_POINTERS* exception) {
+  const DWORD code = exception->ExceptionRecord->ExceptionCode;
+  if (code != EXCEPTION_ACCESS_VIOLATION &&
+      code != EXCEPTION_INT_DIVIDE_BY_ZERO) {
+    return EXCEPTION_CONTINUE_SEARCH;
+  }
+  static volatile LONG reporting = 0;
+  if (InterlockedCompareExchange(&reporting, 1, 0) != 0) {
+    return EXCEPTION_CONTINUE_SEARCH;
+  }
+  fprintf(stderr,
+          "[native-diag] first-chance code=0x%08" PRIx32 " thread=%" PRIu32
+          "\n",
+          static_cast<uint32_t>(code),
+          static_cast<uint32_t>(GetCurrentThreadId()));
+  PrintDiagnosticAddress(exception->ExceptionRecord->ExceptionAddress);
+  PrintDiagnosticStack();
+  InterlockedExchange(&reporting, 0);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void InstallNativeDiagnostics(Napi::Env env) {
+  const char* enabled = getenv("RCLNODEJS_ACTION_DIAGNOSTICS");
+  if (!enabled || strcmp(enabled, "1") != 0) return;
+  static std::once_flag installed;
+  std::call_once(installed, [env] {
+    void* handler = AddVectoredExceptionHandler(1, TraceNativeException);
+    if (!handler) {
+      Napi::Error::New(env, "Failed to install native exception diagnostics")
+          .ThrowAsJavaScriptException();
+      return;
+    }
+    env.AddCleanupHook(
+        [](void* registration) {
+          RemoveVectoredExceptionHandler(registration);
+        },
+        handler);
+  });
+}
+#endif
 
 void ReportCallbackError(const Napi::Error& error) noexcept {
   try {
@@ -67,7 +147,11 @@ Executor::Executor(Napi::Env env, HandleManager* handle_manager,
       env_(env),
       state_(ExecutorState::Stopped),
       js_dispatch_pending_(false),
-      callbacks_in_flight_(0) {}
+      callbacks_in_flight_(0) {
+#ifdef _WIN32
+  InstallNativeDiagnostics(env);
+#endif
+}
 
 Executor::~Executor() {
   // Note: don't free this->async_ in ctor
@@ -315,6 +399,13 @@ void Executor::DoWork(uv_async_t* handle) {
   } catch (const std::exception& error) {
     Napi::Error::Fatal("Executor::DoWork", error.what());
   } catch (...) {
+#ifdef _WIN32
+    const char* diagnostics = getenv("RCLNODEJS_ACTION_DIAGNOSTICS");
+    if (diagnostics && strcmp(diagnostics, "1") == 0) {
+      fprintf(stderr, "[native-diag] executor catch-all exception\n");
+      PrintDiagnosticStack();
+    }
+#endif
     Napi::Error::Fatal("Executor::DoWork",
                        "Unknown native exception in executor callback");
   }

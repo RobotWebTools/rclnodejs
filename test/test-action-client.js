@@ -18,7 +18,43 @@ import * as assertUtils from './utils.js';
 import rclnodejs from '../index.js';
 import { isActionIntrospectionSupported } from './utils.js';
 import nativeLoader from '../lib/native_loader.js';
+import { writeSync } from 'node:fs';
 const { ActionUuid } = rclnodejs;
+
+const diagnostics = process.env.RCLNODEJS_ACTION_DIAGNOSTICS === '1';
+let diagnosticSequence = 0;
+function traceDiagnostic(message) {
+  if (diagnostics) {
+    writeSync(2, `[action-diag ${++diagnosticSequence}] ${message}\n`);
+  }
+}
+
+if (diagnostics) {
+  for (const name of [
+    'actionCreateClient',
+    'actionCreateServer',
+    'actionSendGoalRequest',
+    'actionTakeGoalResponse',
+    'actionTakeFeedback',
+    'actionTakeStatus',
+    'actionConfigureFeedbackSubFilterAddGoalId',
+    'actionConfigureFeedbackSubFilterRemoveGoalId',
+  ]) {
+    const original = nativeLoader[name];
+    if (typeof original !== 'function') {
+      traceDiagnostic(`${name} unavailable`);
+      continue;
+    }
+    nativeLoader[name] = function (...args) {
+      traceDiagnostic(`${name} enter`);
+      try {
+        return original.apply(this, args);
+      } finally {
+        traceDiagnostic(`${name} leave`);
+      }
+    };
+  }
+}
 
 describe('rclnodejs action client', function () {
   let node;
@@ -63,9 +99,12 @@ describe('rclnodejs action client', function () {
   });
 
   beforeEach(function () {
+    traceDiagnostic(`beforeEach start: ${this.currentTest.fullTitle()}`);
     Fibonacci = rclnodejs.require(fibonacci);
 
+    traceDiagnostic('createNode enter');
     node = rclnodejs.createNode('action_client_node');
+    traceDiagnostic('createNode leave');
     server = new rclnodejs.ActionServer(
       node,
       fibonacci,
@@ -76,13 +115,22 @@ describe('rclnodejs action client', function () {
       () => rclnodejs.CancelResponse.ACCEPT
     );
 
+    traceDiagnostic('spin enter');
     rclnodejs.spin(node);
+    traceDiagnostic('spin leave');
+    traceDiagnostic('beforeEach complete');
   });
 
   afterEach(function () {
+    traceDiagnostic(`afterEach start: ${this.currentTest.fullTitle()}`);
     publishFeedback = null;
+    traceDiagnostic('server.destroy enter');
     server.destroy();
+    traceDiagnostic('server.destroy leave');
+    traceDiagnostic('node.destroy enter');
     node.destroy();
+    traceDiagnostic('node.destroy leave');
+    traceDiagnostic('afterEach complete');
   });
 
   it('Test defaults', function () {

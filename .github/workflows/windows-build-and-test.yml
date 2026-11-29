@@ -101,6 +101,8 @@ jobs:
     - name: Test rclnodejs
       if: ${{ matrix.run_tests }}
       uses: nick-fields/retry@v4
+      env:
+        RCLNODEJS_ACTION_DIAGNOSTICS: '1'
       with:
         shell: cmd
         max_attempts: 2
