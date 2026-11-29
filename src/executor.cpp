@@ -98,7 +98,7 @@ void InstallNativeDiagnostics(Napi::Env env) {
   const char* enabled = getenv("RCLNODEJS_ACTION_DIAGNOSTICS");
   if (!enabled || strcmp(enabled, "1") != 0) return;
   static std::once_flag installed;
-  std::call_once(installed, [env] {
+  std::call_once(installed, [env]() mutable {
     void* handler = AddVectoredExceptionHandler(1, TraceNativeException);
     if (!handler) {
       Napi::Error::New(env, "Failed to install native exception diagnostics")
