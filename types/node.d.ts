@@ -532,6 +532,7 @@ declare module 'rclnodejs' {
      * and Timers.
      * Reentrant destruction is ignored. New entities and spinning are rejected
      * during and after node destruction, and while its context is shutting down.
+     * The node stays registered with its context until cleanup succeeds.
      */
     destroy(): void;
 

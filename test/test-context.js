@@ -189,6 +189,241 @@ describe('context test suite', function () {
     }
   });
 
+  it('defers context shutdown until active node teardowns finish', async function () {
+    const context = new rclnodejs.Context();
+    await rclnodejs.init(context);
+    const first = rclnodejs.createNode('deferred_first', '', context);
+    const second = rclnodejs.createNode('deferred_second', '', context);
+    const other = rclnodejs.createNode('deferred_other', '', context);
+    const nodes = [first, second, other];
+    const sandbox = sinon.createSandbox();
+    const released = new Set();
+    const shutdownReleases = [];
+    const snapshots = [];
+    let creationError;
+    let unexpectedNode;
+    try {
+      for (const node of nodes) {
+        const release = node.handle.release.bind(node.handle);
+        Object.defineProperty(node.handle, 'release', {
+          configurable: true,
+          value: () => {
+            release();
+            released.add(node);
+          },
+        });
+      }
+      const shutdown = nativeLoader.shutdown;
+      sandbox.stub(nativeLoader, 'shutdown').callsFake((handle) => {
+        shutdownReleases.push(released.size);
+        return shutdown(handle);
+      });
+      const publisher = other.createPublisher(
+        'std_msgs/msg/String',
+        'deferred_other_topic'
+      );
+      const firstSubscription = first.createObservableSubscription(
+        'std_msgs/msg/String',
+        'deferred_first_topic'
+      );
+      const secondSubscription = second.createObservableSubscription(
+        'std_msgs/msg/String',
+        'deferred_second_topic'
+      );
+      const snapshot = () => ({
+        shutdown: context.isShutdown(),
+        valid: context.isValid(),
+        nodes: context.nodes.length,
+        releases: released.size,
+        otherDestroyed: publisher.isDestroyed(),
+      });
+      secondSubscription.observable.subscribe({
+        complete: () => {
+          context.shutdown();
+          snapshots.push(snapshot());
+        },
+      });
+      firstSubscription.observable.subscribe({
+        complete: () => {
+          second.destroy();
+          snapshots.push(snapshot());
+          try {
+            unexpectedNode = rclnodejs.createNode(
+              'blocked_deferred_node',
+              '',
+              context
+            );
+          } catch (error) {
+            creationError = error;
+          }
+        },
+      });
+      first.spin(-1);
+      first.destroy();
+
+      assert.deepStrictEqual(snapshots, [
+        {
+          shutdown: false,
+          valid: true,
+          nodes: 2,
+          releases: 1,
+          otherDestroyed: true,
+        },
+        {
+          shutdown: false,
+          valid: true,
+          nodes: 1,
+          releases: 2,
+          otherDestroyed: true,
+        },
+      ]);
+      assert.ok(creationError);
+      assert.match(creationError.message, /Context that is shutting down/);
+      assert.deepStrictEqual(shutdownReleases, [nodes.length]);
+      assert.strictEqual(context.isShutdown(), true);
+      assert.strictEqual(context.isValid(), false);
+      assert.strictEqual(context.nodes.length, 0);
+    } finally {
+      sandbox.restore();
+      for (const node of nodes) {
+        delete node.handle.release;
+        node.destroy();
+      }
+      if (unexpectedNode) unexpectedNode.destroy();
+      context.shutdown();
+    }
+  });
+
+  it('keeps node completion notifications reentrant while deferring context shutdown', async function () {
+    const context = new rclnodejs.Context();
+    await rclnodejs.init(context);
+    const node = rclnodejs.createNode('completion_notification', '', context);
+    const sandbox = sinon.createSandbox();
+    const shutdownReleases = [];
+    let releases = 0;
+    let notifications = 0;
+    try {
+      const release = node.handle.release.bind(node.handle);
+      Object.defineProperty(node.handle, 'release', {
+        configurable: true,
+        value: () => {
+          release();
+          releases++;
+        },
+      });
+      const shutdown = nativeLoader.shutdown;
+      sandbox.stub(nativeLoader, 'shutdown').callsFake((handle) => {
+        shutdownReleases.push(releases);
+        return shutdown(handle);
+      });
+      const onNodeDestroyed = context.onNodeDestroyed.bind(context);
+      sandbox.stub(context, 'onNodeDestroyed').callsFake((target) => {
+        notifications++;
+        if (notifications === 1) {
+          target.destroy();
+          context.shutdown();
+        }
+        onNodeDestroyed(target);
+      });
+
+      node.destroy();
+
+      assert.strictEqual(notifications, 1);
+      assert.strictEqual(releases, 1);
+      assert.deepStrictEqual(shutdownReleases, [1]);
+      assert.strictEqual(context.isShutdown(), true);
+      assert.strictEqual(context.isValid(), false);
+      assert.strictEqual(context.nodes.length, 0);
+    } finally {
+      sandbox.restore();
+      delete node.handle.release;
+      node.destroy();
+      context.shutdown();
+    }
+  });
+
+  for (const cleanup of ['entity', 'node']) {
+    it(`keeps deferred context shutdown retryable after ${cleanup} cleanup fails`, async function () {
+      const context = new rclnodejs.Context();
+      await rclnodejs.init(context);
+      const node = rclnodejs.createNode('deferred_cleanup_retry', '', context);
+      const sandbox = sinon.createSandbox();
+      let released = false;
+      let failed = false;
+      let client;
+      try {
+        client = node.createClient(
+          'example_interfaces/srv/AddTwoInts',
+          'deferred_retry_client'
+        );
+        const service = node.createService(
+          'example_interfaces/srv/AddTwoInts',
+          'deferred_retry_service',
+          () => {}
+        );
+        const subscription = node.createObservableSubscription(
+          'std_msgs/msg/String',
+          'deferred_retry_topic'
+        );
+        const shutdown = sandbox.spy(nativeLoader, 'shutdown');
+        const releaseNode = node.handle.release.bind(node.handle);
+        Object.defineProperty(node.handle, 'release', {
+          configurable: true,
+          value: () => {
+            if (cleanup === 'node' && !failed) {
+              failed = true;
+              throw new Error('Injected deferred cleanup failure');
+            }
+            releaseNode();
+            released = true;
+          },
+        });
+        if (cleanup === 'entity') {
+          const releaseClient = client.handle.release.bind(client.handle);
+          Object.defineProperty(client.handle, 'release', {
+            configurable: true,
+            value: () => {
+              if (!failed) {
+                failed = true;
+                throw new Error('Injected deferred cleanup failure');
+              }
+              releaseClient();
+            },
+          });
+        }
+        subscription.observable.subscribe({
+          complete: () => context.shutdown(),
+        });
+        node.spin(-1);
+        assert.throws(
+          () => node.destroy(),
+          /Injected deferred cleanup failure/
+        );
+
+        assert.strictEqual(context.isShutdown(), false);
+        assert.strictEqual(context.isValid(), true);
+        assert.deepStrictEqual(context.nodes, [node]);
+        assert.strictEqual(shutdown.callCount, 0);
+        assert.strictEqual(released, false);
+
+        context.shutdown();
+
+        assert.strictEqual(context.isShutdown(), true);
+        assert.strictEqual(context.isValid(), false);
+        assert.strictEqual(context.nodes.length, 0);
+        assert.strictEqual(shutdown.callCount, 1);
+        assert.strictEqual(released, true);
+        assert.strictEqual(service.isDestroyed(), true);
+      } finally {
+        sandbox.restore();
+        delete node.handle.release;
+        if (client) delete client.handle.release;
+        node.destroy();
+        context.shutdown();
+      }
+    });
+  }
+
   it('context domain id', async function () {
     let context = new rclnodejs.Context(BigInt(123));
     await rclnodejs.init(context);
