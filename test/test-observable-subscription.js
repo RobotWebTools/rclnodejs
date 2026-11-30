@@ -279,7 +279,10 @@ describe('rclnodejs observable subscription test suite', function () {
       }
       node.spin(-1);
       node.destroy();
+      assert.strictEqual(completions.length, observables.length);
+      assert.strictEqual(finalizations, observables.length);
       for (const obsSub of observables) {
+        assert.strictEqual(obsSub.isDestroyed, true);
         obsSub.destroy();
         obsSub.complete();
       }

@@ -406,6 +406,37 @@ describe('context test suite', function () {
         assert.strictEqual(shutdown.callCount, 0);
         assert.strictEqual(released, false);
 
+        if (cleanup === 'node') {
+          const assertUnusable = () => {
+            assert.throws(
+              () => node.createGuardCondition(() => {}),
+              /has been destroyed/
+            );
+            assert.throws(() => node.spin(-1), /has been destroyed/);
+            assert.throws(() => node.spinOnce(0), /has been destroyed/);
+          };
+          assertUnusable();
+
+          const retryError = new Error('Injected cleanup retry failure');
+          const destroyAll = sandbox
+            .stub(node._entityRegistry, 'destroyAll')
+            .throws(retryError);
+          try {
+            assert.throws(
+              () => context.shutdown(),
+              (error) => error === retryError
+            );
+            assertUnusable();
+            assert.strictEqual(context.isShutdown(), false);
+            assert.strictEqual(context.isValid(), true);
+            assert.deepStrictEqual(context.nodes, [node]);
+            assert.strictEqual(shutdown.callCount, 0);
+            assert.strictEqual(released, false);
+          } finally {
+            destroyAll.restore();
+          }
+        }
+
         context.shutdown();
 
         assert.strictEqual(context.isShutdown(), true);
