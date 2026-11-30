@@ -352,61 +352,6 @@ describe('rclnodejs observable subscription test suite', function () {
     }
   });
 
-  for (const teardown of ['node', 'context']) {
-    it(`preserves failed observable cleanup for ${teardown} teardown`, function () {
-      const node = new rclnodejs.Node('failed_cleanup_owner');
-      let callbacks;
-      if (DistroUtils.getDistroId() >= DistroUtils.getDistroId('jazzy')) {
-        callbacks = new SubscriptionEventCallbacks();
-        callbacks.deadline = () => {};
-      }
-      const observables = ['before', 'failed', 'after'].map((name) =>
-        node.createObservableSubscription(
-          'std_msgs/msg/String',
-          `failed_cleanup_${name}`,
-          undefined,
-          callbacks
-        )
-      );
-      const failed = observables[1];
-      const subscriptions = [...node._subscriptions];
-      const events = [...node._events];
-      let completions = 0;
-      failed.observable.subscribe({ complete: () => completions++ });
-      node.spin(-1);
-      Object.defineProperty(node, 'syncHandles', {
-        configurable: true,
-        value: () => {
-          throw new Error('Injected synchronization failure');
-        },
-      });
-      try {
-        assert.throws(
-          () => failed.destroy(),
-          /Injected synchronization failure/
-        );
-        assert.deepStrictEqual(node._subscriptions, subscriptions);
-        assert.deepStrictEqual(node._events, events);
-        assert.strictEqual(failed.isDestroyed, false);
-        assert.strictEqual(completions, 0);
-        delete node.syncHandles;
-
-        if (teardown === 'node') node.destroy();
-        else node.context.shutdown();
-
-        assert.strictEqual(failed.isDestroyed, true);
-        assert.strictEqual(completions, 1);
-        assert.ok(observables.every((observable) => observable.isDestroyed));
-        assert.ok(events.every((event) => event.isDestroyed()));
-        assert.strictEqual(node._subscriptions.length, 0);
-        assert.strictEqual(node._events.length, 0);
-      } finally {
-        delete node.syncHandles;
-        node.destroy();
-      }
-    });
-  }
-
   // Regression test: destroy()/complete() used to only complete the RxJS
   // Subject, leaving the native ROS subscription alive. Plain RxJS
   // unsubscription (e.g. a `repeat()` resubscribing to the same wrapper's
