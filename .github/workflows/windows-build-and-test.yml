@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: windows-2025
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +88,7 @@ jobs:
     - uses: actions/checkout@v7
 
     - name: Build rclnodejs
+      id: native-build
       shell: cmd
       run: |
         set PATH=C:\pixi_ws\.pixi\envs\default\Library\bin;C:\pixi_ws\.pixi\envs\default\Scripts;C:\pixi_ws\.pixi\envs\default\bin;%PATH%
@@ -115,3 +116,15 @@ jobs:
           call "C:\pixi_ws\ros2-windows\setup.bat" &&
           py -3 -m pip install "lark==1.1.9" &&
           call npm test
+
+    - name: Probe rcutils string boundaries
+      if: ${{ always() && matrix.run_tests && steps.native-build.outcome == 'success' }}
+      shell: cmd
+      run: |
+        set PATH=C:\pixi_ws\.pixi\envs\default\Library\bin;C:\pixi_ws\.pixi\envs\default\Scripts;C:\pixi_ws\.pixi\envs\default\bin;%PATH%
+        call "C:\pixi_ws\ros2-windows\setup.bat"
+        cl /nologo /EHsc /std:c++17 /MD /I"C:\pixi_ws\ros2-windows\include" /I"C:\pixi_ws\ros2-windows\include\rcutils" test\rcutils-string-boundary-probe.cpp /Fe:build\Release\rcutils-string-probe.exe /link /LIBPATH:"C:\pixi_ws\ros2-windows\lib" rcutils.lib
+        if errorlevel 1 exit /b 1
+        build\Release\rcutils-string-probe.exe bounded
+        if errorlevel 1 exit /b 1
+        build\Release\rcutils-string-probe.exe unbounded

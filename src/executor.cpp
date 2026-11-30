@@ -16,6 +16,7 @@
 
 #include <rcl/error_handling.h>
 
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -63,8 +64,7 @@ void PrintDiagnosticAddress(const void* address) {
   const char* name = strrchr(module_path, '\\');
   const auto offset = reinterpret_cast<uintptr_t>(address) -
                       reinterpret_cast<uintptr_t>(memory.AllocationBase);
-  fprintf(stderr,
-          "[native-diag] address=%p module=%s offset=0x%" PRIxPTR "\n",
+  fprintf(stderr, "[native-diag] address=%p module=%s offset=0x%" PRIxPTR "\n",
           address, name ? name + 1 : module_path, offset);
 }
 
@@ -72,11 +72,27 @@ void PrintDiagnosticStack() {
   void* frames[32] = {};
   const USHORT count = CaptureStackBackTrace(0, 32, frames, nullptr);
   for (USHORT index = 0; index < count; ++index) {
-    fprintf(stderr, "[native-diag] frame=%u\n",
-            static_cast<unsigned>(index));
+    fprintf(stderr, "[native-diag] frame=%u\n", static_cast<unsigned>(index));
     PrintDiagnosticAddress(frames[index]);
   }
   fflush(stderr);
+}
+
+void PrintRuntimeSymbols() {
+  HMODULE runtime = GetModuleHandleA("VCRUNTIME140.dll");
+  if (!runtime) {
+    fprintf(stderr, "[native-diag] VCRUNTIME140.dll unavailable\n");
+    return;
+  }
+  for (const char* name : {"memchr", "memcpy", "memmove"}) {
+    FARPROC symbol = GetProcAddress(runtime, name);
+    fprintf(stderr, "[native-diag] runtime symbol=%s\n", name);
+    if (symbol) {
+      PrintDiagnosticAddress(reinterpret_cast<const void*>(symbol));
+    } else {
+      fprintf(stderr, "[native-diag] runtime symbol unavailable\n");
+    }
+  }
 }
 
 LONG CALLBACK TraceNativeException(EXCEPTION_POINTERS* exception) {
@@ -89,12 +105,24 @@ LONG CALLBACK TraceNativeException(EXCEPTION_POINTERS* exception) {
   if (InterlockedCompareExchange(&reporting, 1, 0) != 0) {
     return EXCEPTION_CONTINUE_SEARCH;
   }
-  fprintf(stderr,
-          "[native-diag] first-chance code=0x%08" PRIx32 " thread=%" PRIu32
-          "\n",
-          static_cast<uint32_t>(code),
-          static_cast<uint32_t>(GetCurrentThreadId()));
+  fprintf(
+      stderr,
+      "[native-diag] first-chance code=0x%08" PRIx32 " thread=%" PRIu32 "\n",
+      static_cast<uint32_t>(code), static_cast<uint32_t>(GetCurrentThreadId()));
   PrintDiagnosticAddress(exception->ExceptionRecord->ExceptionAddress);
+  if (code == EXCEPTION_ACCESS_VIOLATION &&
+      exception->ExceptionRecord->NumberParameters >= 2) {
+    fprintf(stderr, "[native-diag] access=%" PRIuPTR " fault=0x%" PRIxPTR "\n",
+            static_cast<uintptr_t>(
+                exception->ExceptionRecord->ExceptionInformation[0]),
+            static_cast<uintptr_t>(
+                exception->ExceptionRecord->ExceptionInformation[1]));
+  }
+#if defined(_M_X64) || defined(__x86_64__)
+  fprintf(stderr, "[native-diag] x64 arg1=0x%" PRIxPTR " arg3=0x%" PRIxPTR "\n",
+          static_cast<uintptr_t>(exception->ContextRecord->Rcx),
+          static_cast<uintptr_t>(exception->ContextRecord->R8));
+#endif
   PrintDiagnosticStack();
   InterlockedExchange(&reporting, 0);
   return EXCEPTION_CONTINUE_SEARCH;
@@ -116,6 +144,7 @@ void InstallNativeDiagnostics(Napi::Env env) {
         },
         handler);
     fprintf(stderr, "[native-diag] first-chance handler installed\n");
+    PrintRuntimeSymbols();
     fflush(stderr);
   });
 }
