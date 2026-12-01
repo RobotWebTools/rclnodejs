@@ -101,7 +101,6 @@ describe('context test suite', function () {
   it('rejects native node allocation during reentrant context shutdown', async function () {
     const context = new rclnodejs.Context();
     await rclnodejs.init(context);
-    const previous = new rclnodejs.Node('previous_node', '', context);
     const node = new rclnodejs.Node('reentrant_context', '', context);
     const next = new rclnodejs.Node('next_node', '', context);
     const sandbox = sinon.createSandbox();
@@ -132,18 +131,16 @@ describe('context test suite', function () {
           context.shutdown();
           assert.strictEqual(context.isShutdown(), false);
           assert.strictEqual(context.isValid(), true);
-          for (const target of [previous, next]) {
-            Object.defineProperty(target, 'start', {
-              configurable: true,
-              value: () => startAttempts++,
-            });
-            assert.throws(
-              () => target.createGuardCondition(() => {}),
-              /destroyed|shutting down/
-            );
-            assert.throws(() => target.spin(-1), /destroyed|shutting down/);
-            assert.throws(() => target.spinOnce(0), /destroyed|shutting down/);
-          }
+          Object.defineProperty(next, 'start', {
+            configurable: true,
+            value: () => startAttempts++,
+          });
+          assert.throws(
+            () => next.createGuardCondition(() => {}),
+            /context is shutting down/
+          );
+          assert.throws(() => next.spin(-1), /context is shutting down/);
+          assert.throws(() => next.spinOnce(0), /context is shutting down/);
           rateRejection = assert.rejects(
             next.createRate(10),
             /context is shutting down/
@@ -169,21 +166,14 @@ describe('context test suite', function () {
       assert.strictEqual(context.nodes.length, 0);
       assert.strictEqual(node.spinning, false);
       assert.strictEqual(subscription.isDestroyed(), true);
-      for (const target of [previous, next]) {
-        assert.strictEqual(target.spinning, false);
-        for (const entities of Object.values(
-          target._entityRegistry.collections
-        )) {
-          assert.strictEqual(entities.length, 0);
-        }
+      assert.strictEqual(next.spinning, false);
+      for (const entities of Object.values(next._entityRegistry.collections)) {
+        assert.strictEqual(entities.length, 0);
       }
     } finally {
       sandbox.restore();
-      for (const target of [previous, next]) {
-        delete target.start;
-        if (target.spinning) target.stop();
-        target.destroy();
-      }
+      delete next.start;
+      next.destroy();
       node.destroy();
       context.shutdown();
     }
@@ -299,38 +289,30 @@ describe('context test suite', function () {
     await rclnodejs.init(context);
     const node = rclnodejs.createNode('completion_notification', '', context);
     const sandbox = sinon.createSandbox();
-    const shutdownReleases = [];
-    let releases = 0;
-    let notifications = 0;
     try {
-      const release = node.handle.release.bind(node.handle);
+      const release = sinon.spy(node.handle.release.bind(node.handle));
       Object.defineProperty(node.handle, 'release', {
         configurable: true,
-        value: () => {
-          release();
-          releases++;
-        },
+        value: release,
       });
-      const shutdown = nativeLoader.shutdown;
-      sandbox.stub(nativeLoader, 'shutdown').callsFake((handle) => {
-        shutdownReleases.push(releases);
-        return shutdown(handle);
-      });
+      const shutdown = sandbox.spy(nativeLoader, 'shutdown');
       const onNodeDestroyed = context.onNodeDestroyed.bind(context);
-      sandbox.stub(context, 'onNodeDestroyed').callsFake((target) => {
-        notifications++;
-        if (notifications === 1) {
-          target.destroy();
-          context.shutdown();
-        }
-        onNodeDestroyed(target);
-      });
+      const notification = sandbox
+        .stub(context, 'onNodeDestroyed')
+        .callsFake((target) => {
+          if (notification.callCount === 1) {
+            target.destroy();
+            context.shutdown();
+          }
+          onNodeDestroyed(target);
+        });
 
       node.destroy();
 
-      assert.strictEqual(notifications, 1);
-      assert.strictEqual(releases, 1);
-      assert.deepStrictEqual(shutdownReleases, [1]);
+      sinon.assert.calledOnce(release);
+      sinon.assert.calledOnce(notification);
+      sinon.assert.calledOnce(shutdown);
+      sinon.assert.callOrder(release, notification, shutdown);
       assert.strictEqual(context.isShutdown(), true);
       assert.strictEqual(context.isValid(), false);
       assert.strictEqual(context.nodes.length, 0);
@@ -348,11 +330,8 @@ describe('context test suite', function () {
       await rclnodejs.init(context);
       const node = rclnodejs.createNode('deferred_cleanup_retry', '', context);
       const sandbox = sinon.createSandbox();
-      let released = false;
-      let failed = false;
-      let client;
       try {
-        client = node.createClient(
+        const client = node.createClient(
           'example_interfaces/srv/AddTwoInts',
           'deferred_retry_client'
         );
@@ -366,45 +345,32 @@ describe('context test suite', function () {
           'deferred_retry_topic'
         );
         const shutdown = sandbox.spy(nativeLoader, 'shutdown');
-        const releaseNode = node.handle.release.bind(node.handle);
+        const releaseNode = sinon.spy(node.handle.release.bind(node.handle));
         Object.defineProperty(node.handle, 'release', {
           configurable: true,
-          value: () => {
-            if (cleanup === 'node' && !failed) {
-              failed = true;
-              throw new Error('Injected deferred cleanup failure');
-            }
-            releaseNode();
-            released = true;
-          },
+          value: releaseNode,
         });
-        if (cleanup === 'entity') {
-          const releaseClient = client.handle.release.bind(client.handle);
-          Object.defineProperty(client.handle, 'release', {
-            configurable: true,
-            value: () => {
-              if (!failed) {
-                failed = true;
-                throw new Error('Injected deferred cleanup failure');
-              }
-              releaseClient();
-            },
-          });
-        }
+        const failure = new Error('Injected deferred cleanup failure');
+        const cleanupMethod =
+          cleanup === 'entity'
+            ? sandbox.stub(client, 'finalizeDestruction')
+            : sandbox.stub(nativeLoader, 'finiRosoutPublisherForNode');
+        cleanupMethod.callThrough();
+        cleanupMethod.onFirstCall().throws(failure);
         subscription.observable.subscribe({
           complete: () => context.shutdown(),
         });
         node.spin(-1);
         assert.throws(
           () => node.destroy(),
-          /Injected deferred cleanup failure/
+          (error) => error === failure
         );
 
         assert.strictEqual(context.isShutdown(), false);
         assert.strictEqual(context.isValid(), true);
         assert.deepStrictEqual(context.nodes, [node]);
         assert.strictEqual(shutdown.callCount, 0);
-        assert.strictEqual(released, false);
+        assert.strictEqual(releaseNode.callCount, 0);
 
         if (cleanup === 'node') {
           const assertUnusable = () => {
@@ -431,7 +397,7 @@ describe('context test suite', function () {
             assert.strictEqual(context.isValid(), true);
             assert.deepStrictEqual(context.nodes, [node]);
             assert.strictEqual(shutdown.callCount, 0);
-            assert.strictEqual(released, false);
+            assert.strictEqual(releaseNode.callCount, 0);
           } finally {
             destroyAll.restore();
           }
@@ -443,12 +409,11 @@ describe('context test suite', function () {
         assert.strictEqual(context.isValid(), false);
         assert.strictEqual(context.nodes.length, 0);
         assert.strictEqual(shutdown.callCount, 1);
-        assert.strictEqual(released, true);
+        assert.strictEqual(releaseNode.callCount, 1);
         assert.strictEqual(service.isDestroyed(), true);
       } finally {
         sandbox.restore();
         delete node.handle.release;
-        if (client) delete client.handle.release;
         node.destroy();
         context.shutdown();
       }

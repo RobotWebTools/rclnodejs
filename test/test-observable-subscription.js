@@ -226,12 +226,13 @@ describe('rclnodejs observable subscription test suite', function () {
       });
 
       node.destroySubscription(obsSub.subscription);
-      obsSub.destroy();
-      obsSub.complete();
-
       assert.strictEqual(obsSub.isDestroyed, true);
       assert.strictEqual(completions, 1);
       assert.ok(!node._subscriptions.includes(obsSub.subscription));
+
+      obsSub.destroy();
+      obsSub.complete();
+      assert.strictEqual(completions, 1);
     } finally {
       node.destroy();
     }
@@ -279,25 +280,24 @@ describe('rclnodejs observable subscription test suite', function () {
       }
       node.spin(-1);
       node.destroy();
-      assert.strictEqual(completions.length, observables.length);
-      assert.strictEqual(finalizations, observables.length);
-      for (const obsSub of observables) {
-        assert.strictEqual(obsSub.isDestroyed, true);
-        obsSub.destroy();
-        obsSub.complete();
-      }
-
-      assert.strictEqual(node.spinning, false);
-      assert.strictEqual(subscriptions.length, 0);
-      assert.strictEqual(completions.length, observables.length);
-      assert.strictEqual(finalizations, observables.length);
-      for (const completion of completions) {
-        assert.deepStrictEqual(completion, {
+      assert.deepStrictEqual(
+        completions,
+        observables.map(() => ({
           destroyed: true,
           registered: false,
           eventsDestroyed: true,
-        });
+        }))
+      );
+      assert.strictEqual(finalizations, observables.length);
+      assert.strictEqual(node.spinning, false);
+      assert.strictEqual(subscriptions.length, 0);
+
+      for (const obsSub of observables) {
+        obsSub.destroy();
+        obsSub.complete();
       }
+      assert.strictEqual(completions.length, observables.length);
+      assert.strictEqual(finalizations, observables.length);
     } finally {
       node.destroy();
     }
