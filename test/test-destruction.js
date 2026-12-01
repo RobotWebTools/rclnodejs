@@ -166,6 +166,73 @@ describe('Node & Entity destroy testing', function () {
     });
   }
 
+  for (const entity of ['publisher', 'subscription', 'lifecycle publisher']) {
+    it(`rejects ${entity} allocation after type metadata destroys the node`, function () {
+      const node =
+        entity === 'lifecycle publisher'
+          ? rclnodejs.createLifecycleNode('metadata_teardown_guard')
+          : rclnodejs.createNode('metadata_teardown_guard');
+      const sandbox = sinon.createSandbox();
+      const typeClass = rclnodejs.require('std_msgs').msg.String;
+      const type = typeClass.type();
+      const allocation = sandbox
+        .stub(
+          nativeLoader,
+          entity === 'subscription' ? 'createSubscription' : 'createPublisher'
+        )
+        .throws(new Error('Unexpected native allocation'));
+      const metadata = sandbox.stub(typeClass, 'type').callsFake(() => {
+        node.destroy();
+        return type;
+      });
+      try {
+        const create = () => {
+          if (entity === 'subscription') {
+            return node.createSubscription(typeClass, 'guarded', () => {});
+          }
+          return entity === 'lifecycle publisher'
+            ? node.createLifecyclePublisher(typeClass, 'guarded')
+            : node.createPublisher(typeClass, 'guarded');
+        };
+        assert.throws(create, /Cannot create entities/);
+        assert.strictEqual(metadata.callCount, 1);
+        assert.strictEqual(allocation.callCount, 0);
+      } finally {
+        sandbox.restore();
+        node.destroy();
+      }
+    });
+  }
+
+  it('rejects observable allocation after filter conversion destroys the node', function () {
+    const node = rclnodejs.createNode('filter_teardown_guard');
+    const sandbox = sinon.createSandbox();
+    const allocation = sandbox
+      .stub(nativeLoader, 'createSubscription')
+      .throws(new Error('Unexpected native allocation'));
+    const stringify = sandbox.stub().callsFake(() => {
+      node.destroy();
+      return 'blocked';
+    });
+    try {
+      assert.throws(
+        () =>
+          node.createObservableSubscription('std_msgs/msg/String', 'guarded', {
+            contentFilter: {
+              expression: 'data = %0',
+              parameters: [{ toString: stringify }],
+            },
+          }),
+        /Cannot create entities/
+      );
+      assert.strictEqual(stringify.callCount, 1);
+      assert.strictEqual(allocation.callCount, 0);
+    } finally {
+      sandbox.restore();
+      node.destroy();
+    }
+  });
+
   for (const kind of ['client', 'server']) {
     it(`rejects action ${kind} allocation after node teardown`, function () {
       const node = rclnodejs.createNode('action_teardown_guard');
