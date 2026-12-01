@@ -290,7 +290,7 @@ describe('context test suite', function () {
     const node = rclnodejs.createNode('completion_notification', '', context);
     const sandbox = sinon.createSandbox();
     try {
-      const release = sinon.spy(node.handle.release.bind(node.handle));
+      const release = sandbox.spy(node.handle.release.bind(node.handle));
       Object.defineProperty(node.handle, 'release', {
         configurable: true,
         value: release,
