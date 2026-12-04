@@ -16,6 +16,7 @@ import assert from 'assert';
 import childProcess from 'child_process';
 import sinon from 'sinon';
 import rclnodejs from '../index.js';
+import nativeLoader from '../lib/native_loader.js';
 import Entity from '../lib/entity.js';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -107,6 +108,274 @@ describe('Node & Entity destroy testing', function () {
       }
     } finally {
       delete node.syncHandles;
+      node.destroy();
+    }
+  });
+
+  for (const entity of ['publisher', 'subscription', 'observable']) {
+    it(`rejects ${entity} allocation after its QoS callback destroys the node`, function () {
+      const node = rclnodejs.createNode('qos_teardown_guard');
+      const sandbox = sinon.createSandbox();
+      const allocation = sandbox
+        .stub(
+          nativeLoader,
+          entity === 'publisher' ? 'createPublisher' : 'createSubscription'
+        )
+        .throws(new Error('Unexpected native allocation'));
+      let callbacks = 0;
+      try {
+        const options = {
+          qosOverridingOptions:
+            rclnodejs.QoSOverridingOptions.withDefaultPolicies({
+              callback: () => {
+                callbacks++;
+                node.destroy();
+                return { successful: true };
+              },
+            }),
+        };
+        const create = () => {
+          if (entity === 'publisher') {
+            return node.createPublisher(
+              'std_msgs/msg/String',
+              'guarded',
+              options
+            );
+          }
+          if (entity === 'subscription') {
+            return node.createSubscription(
+              'std_msgs/msg/String',
+              'guarded',
+              options,
+              () => {}
+            );
+          }
+          return node.createObservableSubscription(
+            'std_msgs/msg/String',
+            'guarded',
+            options
+          );
+        };
+        assert.throws(create, /Cannot create entities/);
+        assert.strictEqual(callbacks, 1);
+        assert.strictEqual(allocation.callCount, 0);
+      } finally {
+        sandbox.restore();
+        node.destroy();
+      }
+    });
+  }
+
+  for (const entity of ['publisher', 'subscription', 'lifecycle publisher']) {
+    it(`rejects ${entity} allocation after type metadata destroys the node`, function () {
+      const node =
+        entity === 'lifecycle publisher'
+          ? rclnodejs.createLifecycleNode('metadata_teardown_guard')
+          : rclnodejs.createNode('metadata_teardown_guard');
+      const sandbox = sinon.createSandbox();
+      const typeClass = rclnodejs.require('std_msgs').msg.String;
+      const type = typeClass.type();
+      const allocation = sandbox
+        .stub(
+          nativeLoader,
+          entity === 'subscription' ? 'createSubscription' : 'createPublisher'
+        )
+        .throws(new Error('Unexpected native allocation'));
+      const metadata = sandbox.stub(typeClass, 'type').callsFake(() => {
+        node.destroy();
+        return type;
+      });
+      try {
+        const create = () => {
+          if (entity === 'subscription') {
+            return node.createSubscription(typeClass, 'guarded', () => {});
+          }
+          return entity === 'lifecycle publisher'
+            ? node.createLifecyclePublisher(typeClass, 'guarded')
+            : node.createPublisher(typeClass, 'guarded');
+        };
+        assert.throws(create, /Cannot create entities/);
+        assert.strictEqual(metadata.callCount, 1);
+        assert.strictEqual(allocation.callCount, 0);
+      } finally {
+        sandbox.restore();
+        node.destroy();
+      }
+    });
+  }
+
+  it('rejects observable allocation after filter conversion destroys the node', function () {
+    const node = rclnodejs.createNode('filter_teardown_guard');
+    const sandbox = sinon.createSandbox();
+    const allocation = sandbox
+      .stub(nativeLoader, 'createSubscription')
+      .throws(new Error('Unexpected native allocation'));
+    const stringify = sandbox.stub().callsFake(() => {
+      node.destroy();
+      return 'blocked';
+    });
+    try {
+      assert.throws(
+        () =>
+          node.createObservableSubscription('std_msgs/msg/String', 'guarded', {
+            contentFilter: {
+              expression: 'data = %0',
+              parameters: [{ toString: stringify }],
+            },
+          }),
+        /Cannot create entities/
+      );
+      assert.strictEqual(stringify.callCount, 1);
+      assert.strictEqual(allocation.callCount, 0);
+    } finally {
+      sandbox.restore();
+      node.destroy();
+    }
+  });
+
+  for (const kind of ['client', 'server']) {
+    it(`rejects action ${kind} allocation after node teardown`, function () {
+      const node = rclnodejs.createNode('action_teardown_guard');
+      node.destroy();
+      const sandbox = sinon.createSandbox();
+      const allocation = sandbox
+        .stub(
+          nativeLoader,
+          kind === 'client' ? 'actionCreateClient' : 'actionCreateServer'
+        )
+        .throws(new Error('Unexpected native action allocation'));
+      try {
+        const create = () =>
+          kind === 'client'
+            ? new rclnodejs.ActionClient(
+                node,
+                'example_interfaces/action/Fibonacci',
+                'guarded_action'
+              )
+            : new rclnodejs.ActionServer(
+                node,
+                'example_interfaces/action/Fibonacci',
+                'guarded_action',
+                () => {}
+              );
+        assert.throws(create, /Cannot create entities/);
+        assert.strictEqual(allocation.callCount, 0);
+      } finally {
+        sandbox.restore();
+        node.destroy();
+      }
+    });
+  }
+
+  it('rejects entity creation and spin restarts during and after node teardown', async function () {
+    const node = rclnodejs.createNode('reentrant_teardown');
+    const sandbox = sinon.createSandbox();
+    const unregisteredGuard = new Entity({ release: sinon.spy() });
+    let rateRejection;
+    let startAttempts = 0;
+    try {
+      const subscription = node.createSubscription(
+        'std_msgs/msg/String',
+        'reentrant_teardown_topic',
+        () => {}
+      );
+      const registration = sandbox.stub(node._entityRegistry, 'register');
+      const creators = [
+        'createPublisher',
+        'createSubscription',
+        'createClient',
+        'createService',
+        'createTimer',
+        'createGuardCondition',
+      ].map((name) =>
+        sandbox
+          .stub(nativeLoader, name)
+          .throws(new Error('Unexpected native allocation during teardown'))
+      );
+      const factories = [
+        () => node.createPublisher('std_msgs/msg/String', 'blocked_pub'),
+        () =>
+          node.createSubscription(
+            'std_msgs/msg/String',
+            'blocked_sub',
+            () => {}
+          ),
+        () =>
+          node.createObservableSubscription(
+            'std_msgs/msg/String',
+            'blocked_observable'
+          ),
+        () =>
+          node.createClient(
+            'example_interfaces/srv/AddTwoInts',
+            'blocked_client'
+          ),
+        () =>
+          node.createService(
+            'example_interfaces/srv/AddTwoInts',
+            'blocked_service',
+            () => {}
+          ),
+        () => node.createTimer(1000000000n, () => {}),
+        () => node.createGuardCondition(() => {}),
+      ];
+      const finalize = subscription.finalizeDestruction.bind(subscription);
+      Object.defineProperty(subscription, 'finalizeDestruction', {
+        configurable: true,
+        value: () => {
+          if (subscription.isDestroyed()) return;
+          finalize();
+          node.destroy();
+          assert.throws(
+            () => node._registerEntity('guards', unregisteredGuard),
+            /Cannot create entities while the node is being destroyed/
+          );
+          for (const create of factories) {
+            assert.throws(
+              create,
+              /Cannot create entities while the node is being destroyed/
+            );
+          }
+          rateRejection = assert.rejects(
+            node.createRate(10),
+            /Cannot create entities while the node is being destroyed/
+          );
+          Object.defineProperty(node, 'start', {
+            configurable: true,
+            value: () => startAttempts++,
+          });
+          for (const spin of [() => node.spin(-1), () => node.spinOnce(0)]) {
+            assert.throws(
+              spin,
+              /Cannot spin a node while it is being destroyed/
+            );
+          }
+        },
+      });
+      node.spin(-1);
+      node.destroy();
+      await rateRejection;
+
+      for (const create of factories) {
+        assert.throws(create, /has been destroyed/);
+      }
+      await assert.rejects(node.createRate(10), /has been destroyed/);
+      assert.throws(() => node.spin(-1), /has been destroyed/);
+      assert.throws(() => node.spinOnce(0), /has been destroyed/);
+      assert.strictEqual(startAttempts, 0);
+      assert.strictEqual(node.spinning, false);
+      assert.strictEqual(unregisteredGuard.handle.release.callCount, 1);
+      assert.strictEqual(registration.callCount, 0);
+      for (const create of creators) {
+        assert.strictEqual(create.callCount, 0);
+      }
+      for (const entities of Object.values(node._entityRegistry.collections)) {
+        assert.strictEqual(entities.length, 0);
+      }
+    } finally {
+      sandbox.restore();
+      delete node.start;
+      if (node.spinning) node.stop();
       node.destroy();
     }
   });

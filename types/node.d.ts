@@ -329,7 +329,7 @@ declare module 'rclnodejs' {
      * reported through Node.js uncaught exception handling.
      * @param node - The node to be spun up.
      * @param - Timeout to wait in milliseconds. Block forever if negative. Don't wait if 0.
-     * @throws Error if the node is already spinning or native executor cleanup is still in progress.
+     * @throws Error if the node is being destroyed or has been destroyed, its context is shutting down or shut down, the node is already spinning, or native executor cleanup is still in progress.
      */
     spin(timeout?: number): void;
 
@@ -339,7 +339,7 @@ declare module 'rclnodejs' {
      * A synchronous callback exception stops the current ready batch and is thrown to the caller.
      * @param node - The node to be spun.
      * @param  - Timeout to wait in milliseconds. Block forever if negative. Don't wait if 0.
-     * @throws An error if the node is already spinning or native executor cleanup is still in progress.
+     * @throws An error if the node is being destroyed or has been destroyed, its context is shutting down or shut down, the node is already spinning, or native executor cleanup is still in progress.
      */
     spinOnce(timeout?: number): void;
 
@@ -432,6 +432,8 @@ declare module 'rclnodejs' {
     /**
      * Create a Subscription that returns an RxJS Observable.
      * This allows using reactive programming patterns with ROS 2 messages.
+     * The node owns the underlying subscription and completes the observable
+     * when that subscription or the node is destroyed.
      *
      * @param typeClass - Type of ROS messages the subscription will subscribe to.
      * @param topic - Name of the topic the subscription will subscribe to.
@@ -528,6 +530,10 @@ declare module 'rclnodejs' {
      * Destroy all entities allocated by this node, including
      * Timers, Publishers, Subscriptions, Clients, Services
      * and Timers.
+     * Reentrant destruction is ignored. New entities and spinning are rejected
+     * during and after node destruction, or while its context is shutting down
+     * or shut down.
+     * The node stays registered with its context until cleanup succeeds.
      */
     destroy(): void;
 
