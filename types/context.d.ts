@@ -78,7 +78,7 @@ declare module 'rclnodejs' {
      * Reentrant shutdown is ignored, and node creation is rejected while
      * shutdown is in progress.
      * If a node is already being destroyed, native shutdown is deferred until
-     * its teardown finishes. Cleanup failures leave the context open for retry.
+     * its teardown finishes. Cleanup failures leave the context available for retry.
      */
     shutdown(): void;
 
