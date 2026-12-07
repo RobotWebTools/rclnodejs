@@ -14,6 +14,7 @@ defaults:
 
 jobs:
   build:
+    name: build (${{ matrix.architecture }}, ${{ matrix.ros_distribution }}, Node ${{ matrix.node-version }}${{ matrix.test_suite && format(', {0}', matrix.test_suite) || '' }})
     runs-on: ubuntu-24.04-arm
     container:
       image: ${{ matrix.docker_image }}
@@ -29,17 +30,17 @@ jobs:
           # Humble Hawksbill (May 2022 - May 2027)
           - docker_image: ros:humble-ros-base-jammy
             ros_distribution: humble
-            node-version: 20.X
+            node-version: 22.X
           # Jazzy Jalisco (May 2024 - May 2029)
           - docker_image: ros:jazzy-ros-base-noble
             ros_distribution: jazzy
-            node-version: 24.X
+            node-version: 20.X
           # Lyrical Luth (May 2026 - May 2031)
           - docker_image: ros:lyrical-ros-base-resolute
             ros_distribution: lyrical
             node-version: 26.X
           # Rolling Ridley (No End-Of-Life) - Ubuntu 26.04 (resolute)
-          - node-version: 26.X
+          - node-version: 24.X
             architecture: arm64
             docker_image: ros:rolling-ros-base-resolute
             ros_distribution: rolling

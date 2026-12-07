@@ -14,41 +14,36 @@ defaults:
 
 jobs:
   build:
+    name: build (${{ matrix.architecture }}, ${{ matrix.ros_distribution }}, Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     container:
       image: ${{ matrix.docker_image }}
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24.X]
         architecture: [x64]
         ros_distribution:
           - humble
           - jazzy
           - lyrical
           - rolling
-        exclude:
-          - node-version: 24.X
-            ros_distribution: rolling
-          - node-version: 24.X
-            ros_distribution: lyrical
         include:
           # Humble Hawksbill (May 2022 - May 2027)
           - docker_image: ros:humble-ros-base-jammy
             ros_distribution: humble
+            node-version: 20.X
           # Jazzy Jalisco (May 2024 - May 2029)
           - docker_image: ros:jazzy-ros-base-noble
             ros_distribution: jazzy
+            node-version: 22.X
           # Lyrical Luth (May 2026 - May 2031)
-          - node-version: 26.X
-            architecture: x64
-            docker_image: ros:lyrical-ros-base-resolute
+          - docker_image: ros:lyrical-ros-base-resolute
             ros_distribution: lyrical
+            node-version: 24.X
           # Rolling Ridley (No End-Of-Life) - Ubuntu 26.04 (resolute)
-          - node-version: 26.X
-            architecture: x64
-            docker_image: ros:rolling-ros-base-resolute
+          - docker_image: ros:rolling-ros-base-resolute
             ros_distribution: rolling
+            node-version: 26.X
     steps:
     - name: Install bootstrap dependencies
       run: |
@@ -60,6 +55,11 @@ jobs:
       with:
         node-version: ${{ matrix.node-version }}
         architecture: ${{ matrix.architecture }}
+
+    # npm 10 can crash while resolving tsdown's peer dependencies.
+    - name: Setup npm 11.19.0
+      if: ${{ matrix['node-version'] == '20.X' || matrix['node-version'] == '22.X' }}
+      run: npm install --global npm@11.19.0
 
     - uses: actions/checkout@v7
 
@@ -84,8 +84,8 @@ jobs:
           npm i
           npm run lint
           # Run package validation, coverage, and documentation generation in
-          # the Lyrical Node 26.X lane; only this lane uploads coverage below.
-          if [[ "${{ matrix.ros_distribution }}" == "lyrical" && "${{ matrix.node-version }}" == "26.X" ]]; then
+          # the Lyrical Node 24.X lane; only this lane uploads coverage below.
+          if [[ "${{ matrix.ros_distribution }}" == "lyrical" && "${{ matrix.node-version }}" == "24.X" ]]; then
             npm run test:package
             npm run test:coverage
             npm run docs
@@ -95,7 +95,7 @@ jobs:
           npm run clean
 
     - name: Coveralls
-      if: ${{ matrix.ros_distribution == 'lyrical' && matrix['node-version'] == '26.X' }}
+      if: ${{ matrix.ros_distribution == 'lyrical' && matrix['node-version'] == '24.X' }}
       uses: coverallsapp/github-action@v2
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
