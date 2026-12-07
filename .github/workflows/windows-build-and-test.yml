@@ -10,30 +10,29 @@ on:
 
 jobs:
   build:
+    name: build (${{ matrix.ros_distribution }}, Node ${{ matrix.node-version }})
     runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.X]
         ros_distribution:
           - humble
           - jazzy
           - lyrical
-        exclude:
-          - node-version: 22.X
-            ros_distribution: lyrical
         include:
           # Humble Hawksbill (May 2022 - May 2027)
           - ros_distribution: humble
+            node-version: 22.X
             ros_zip_url: "https://github.com/ros2/ros2/releases/download/release-humble-20260220/ros2-humble-20260220-windows-release-amd64.zip"
             run_tests: false
           - ros_distribution: jazzy
+            node-version: 24.X
             ros_zip_url: "https://github.com/ros2/ros2/releases/download/release-jazzy-20260128/ros2-jazzy-20260128-windows-release-amd64.zip"
             run_tests: false
           # Lyrical Luth (May 2026 - May 2031)
           # Reference: https://docs.ros.org/en/lyrical/Installation/Windows-Install-Binary.html
-          - node-version: 26.X
-            ros_distribution: lyrical
+          - ros_distribution: lyrical
+            node-version: 26.X
             ros_zip_url: "https://github.com/ros2/ros2/releases/download/release-lyrical-20260807/ros2-lyrical-2026-08-07-windows-AMD64.zip"
             run_tests: true
     steps:
