@@ -152,6 +152,10 @@ Please read the [Contributing Guide](./docs/CONTRIBUTING.md) before making a pul
 
 Thanks to all [contributors](CONTRIBUTORS.md)!
 
+## AI-Assisted Contributions
+
+For AI-assisted contributions, read the [policy and contributor workflow](./docs/CONTRIBUTING.md#ai-assisted-contributions).
+
 ## License
 
 Licensed under [Apache 2.0](https://github.com/RobotWebTools/rclnodejs/blob/develop/LICENSE).

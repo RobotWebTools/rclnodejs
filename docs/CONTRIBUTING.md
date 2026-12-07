@@ -12,6 +12,20 @@ If you've noticed a bug or have a feature request, [make one](https://github.com
 
 If there is a bug or feature request you would like to work on begin by communicating your interest in resolving it. A project maintainer will assign the issue to you.
 
+### AI-Assisted Contributions
+
+AI tools may assist with code, tests, and documentation. You remain responsible for understanding, reviewing, testing, and ensuring copyright and license compliance for your changes. Disclose AI use in the PR; AI-assistance commit trailers are not required. Write issue and PR descriptions and discussion replies yourself. Language assistance is allowed; automated participation is not. Unverified contributions may be rejected without review. See the [OSRF policy](<https://github.com/openrobotics/osra-policies-and-procedures/blob/main/OSRF%20Policy%20on%20the%20Use%20of%20Generative%20Tools%20(%E2%80%9CGenerative%20AI%E2%80%9D)%20in%20Contributions.md>) and [ROS guidelines](https://discourse.openrobotics.org/t/guidelines-for-ai-assisted-contributions-in-the-ros-project/55903).
+
+Use the [rclnodejs contributor skill](../.github/skills/rclnodejs-contributor/SKILL.md) alongside this guide for coding conventions, verification, reviews, and commit logs. The usual tests, CI checks, and maintainer review still apply.
+
+In VS Code with Copilot Agent Skills support, open the cloned repository folder, start a new Agent chat, and invoke the skill with your task:
+
+```text
+/rclnodejs-contributor review my changes
+```
+
+Skills load on demand; automatic selection is not guaranteed. For assistants without skill discovery, ask them to read the linked skill file and follow it for the task.
+
 ### Process
 
 Here's the process to follow once a bug or feature request has been assigned to you:
