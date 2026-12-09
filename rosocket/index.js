@@ -6,11 +6,46 @@
 //
 //     http://www.apache.org/licenses/LICENSE-2.0
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import createDebug from 'debug';
+import generator from '../rosidl_gen/index.cjs';
 import { toJSONSafe, reviveBigInts } from '../lib/message_serialization.js';
 
+const require = createRequire(import.meta.url);
 const debug = createDebug('rclnodejs:rosocket');
+
+const IDENTIFIER_PATTERN = /^\w+$/;
+
+// Load only pre-generated interfaces so WebSocket connections cannot trigger
+// synchronous runtime interface generation.
+function loadGeneratedInterface(typeName, expectedType) {
+  const parts = typeof typeName === 'string' ? typeName.split('/') : [];
+  if (
+    parts.length !== 3 ||
+    !IDENTIFIER_PATTERN.test(parts[0]) ||
+    parts[1] !== expectedType ||
+    !IDENTIFIER_PATTERN.test(parts[2])
+  ) {
+    throw new Error(
+      `Invalid interface type "${typeName}": expected "<pkg>/${expectedType}/<Type>"`
+    );
+  }
+  const [packageName, type, messageName] = parts;
+  const filePath = path.join(
+    generator.generatedRoot,
+    packageName,
+    `${packageName}__${type}__${messageName}.js`
+  );
+  if (!fs.existsSync(filePath)) {
+    throw new Error(
+      `Interface not generated: ${typeName}. Pre-generate interfaces before exposing them via rosocket.`
+    );
+  }
+  return require(filePath);
+}
 
 function safeSend(ws, payload) {
   if (ws.readyState !== ws.OPEN) return;
@@ -54,7 +89,7 @@ function parseResourcePath(pathname) {
  * @param {string} [options.host='0.0.0.0'] - Host to bind to.
  * @param {Object<string,string>} [options.topicTypes] - Optional default type per topic name (e.g. {"/chatter":"std_msgs/msg/String"}).
  * @param {Object<string,string>} [options.serviceTypes] - Optional default type per service name.
- * @param {(req: import('http').IncomingMessage) => boolean} [options.verifyClient] - Optional auth hook called with the raw HTTP upgrade request; return `false` to reject the connection.
+ * @param {(req: import('http').IncomingMessage) => boolean} [options.verifyClient] - Optional auth hook called with the raw HTTP upgrade request; return `false` to reject the connection. All connections are accepted when omitted.
  * @returns {Promise<{wss: WebSocketServer, close: () => Promise<void>, port: number}>}
  */
 function startRosocket(options = {}) {
@@ -99,20 +134,31 @@ function startRosocket(options = {}) {
           ? topicTypes[resource.name]
           : serviceTypes[resource.name];
       const typeName = typeFromQuery || typeFromMap;
+      const expectedType = resource.kind === 'topic' ? 'msg' : 'srv';
       if (!typeName) {
         sendError(
           ws,
-          `Missing message type. Specify ?type=<pkg>/${resource.kind === 'topic' ? 'msg' : 'srv'}/<Type> or configure it server-side.`
+          `Missing message type. Specify ?type=<pkg>/${expectedType}/<Type> or configure it server-side.`
         );
         ws.close(1008, 'missing type');
         return;
       }
 
+      let typeClass;
+      try {
+        typeClass = loadGeneratedInterface(typeName, expectedType);
+      } catch (e) {
+        debug('interface lookup failed for %s: %s', typeName, e.message);
+        sendError(ws, e.message);
+        ws.close(1008, 'invalid type');
+        return;
+      }
+
       try {
         if (resource.kind === 'topic') {
-          handleTopic(ws, node, resource.name, typeName);
+          handleTopic(ws, node, resource.name, typeClass, typeName);
         } else {
-          handleService(ws, node, resource.name, typeName);
+          handleService(ws, node, resource.name, typeClass, typeName);
         }
       } catch (e) {
         debug('connection setup failed: %s', e.stack || e.message);
@@ -141,12 +187,12 @@ function startRosocket(options = {}) {
   });
 }
 
-function handleTopic(ws, node, topicName, typeName) {
+function handleTopic(ws, node, topicName, typeClass, typeName) {
   // Lazily create both a publisher and a subscription on first need.
   // The publisher is only created if/when the client publishes; the
   // subscription is created immediately so the client receives messages.
   let publisher = null;
-  const subscription = node.createSubscription(typeName, topicName, (msg) => {
+  const subscription = node.createSubscription(typeClass, topicName, (msg) => {
     safeSend(ws, toJSONSafe(msg));
   });
   debug('subscribed %s [%s]', topicName, typeName);
@@ -165,7 +211,7 @@ function handleTopic(ws, node, topicName, typeName) {
     }
     try {
       if (!publisher) {
-        publisher = node.createPublisher(typeName, topicName);
+        publisher = node.createPublisher(typeClass, topicName);
       }
       publisher.publish(msg);
     } catch (e) {
@@ -185,8 +231,8 @@ function handleTopic(ws, node, topicName, typeName) {
   });
 }
 
-function handleService(ws, node, serviceName, typeName) {
-  const client = node.createClient(typeName, serviceName);
+function handleService(ws, node, serviceName, typeClass, typeName) {
+  const client = node.createClient(typeClass, serviceName);
   debug('service client created %s [%s]', serviceName, typeName);
 
   ws.on('message', (data, isBinary) => {

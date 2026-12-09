@@ -109,6 +109,6 @@ Run the server above and a ROS `/add_two_ints` service of type `example_interfac
 
 ## Access control
 
-The bridge listens on `0.0.0.0` by default; the examples bind to loopback. Type maps supply defaults, not an allow-list: clients can select other resources and types through their URLs. Use the `verifyClient` hook or an authenticated reverse proxy before exposing the gateway to a network.
+The bridge listens on `0.0.0.0` by default with no built-in authentication; the examples bind to loopback. Type maps supply defaults, not an allow-list: clients can select other resources and types through their URLs. Connections load only pre-generated interfaces and do not trigger runtime interface generation. Use the `verifyClient` hook or an authenticated reverse proxy before exposing the gateway to a network.
 
 For tf, parameter helpers, compression, or throttling, see [rosbridge_suite](https://github.com/RobotWebTools/rosbridge_suite) and [roslibjs](https://github.com/RobotWebTools/roslibjs).
