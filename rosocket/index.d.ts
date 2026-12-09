@@ -39,7 +39,8 @@ export interface StartRosocketOptions {
   serviceTypes?: Record<string, string>;
   /**
    * Optional auth hook called with the raw HTTP upgrade request; return
-   * `false` to reject the connection.
+   * `false` to reject the connection. All connections are accepted when
+   * omitted.
    */
   verifyClient?: (req: IncomingMessage) => boolean;
 }
