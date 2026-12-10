@@ -31,7 +31,7 @@ node.spin();
 
 ## Documentation
 
-- Reference: [API Documentation](https://robotwebtools.github.io/rclnodejs/docs/index.html), [Web SDK guide](./web/README.md), [Tutorials](./tutorials/)
+- Reference: [API Documentation](https://robotwebtools.github.io/rclnodejs/docs/index.html), [CLI guide](./cli/README.md), [Web SDK guide](./web/README.md), [Tutorials](./tutorials/)
 - Project docs: [Efficient Usage Tips](./docs/EFFICIENCY.md), [FAQ and Known Issues](./docs/FAQ.md), [Building from Scratch](./docs/BUILDING.md), [Contributing](./docs/CONTRIBUTING.md)
 
 ## Installation
@@ -144,7 +144,7 @@ See the [TypeScript demos](./demo/typescript/).
 ## More
 
 - [Benchmarks](./benchmark/README.md) record topic publishing and service request-response measurements for published rclnodejs v2.3.2, rclcpp, and rclpy on ROS 2 Lyrical.
-- [rclnodejs-cli](https://github.com/RobotWebTools/rclnodejs-cli/) creates application skeletons and launch files for multi-node setups.
+- [rclnodejs CLI](./cli/README.md) scaffolds JavaScript and TypeScript ROS 2 packages with launch files and CMake build/install rules (`npx rclnodejs create-package <package-name>`), migrating package creation from [rclnodejs-cli](https://github.com/RobotWebTools/rclnodejs-cli/).
 
 ## Contributing
 
