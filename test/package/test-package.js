@@ -177,8 +177,17 @@ describe('Installed package compatibility', function () {
     }
     assert.ok(!packedFiles.has('tsdown.config.js'));
     assert.ok(!packedFiles.has('tsup.config.js'));
-    for (const file of ['rosidl_gen/index.cjs', 'rostsd_gen/index.cjs']) {
-      assert.ok(packedFiles.has(file));
+    for (const file of [
+      'bin/rclnodejs.js',
+      'cli/common.js',
+      'cli/index.js',
+      'cli/create_package.js',
+      'cli/templates/javascript.js',
+      'cli/templates/typescript.js',
+      'rosidl_gen/index.cjs',
+      'rostsd_gen/index.cjs',
+    ]) {
+      assert.ok(packedFiles.has(file), file);
     }
     for (const file of [
       'third_party/array-index/index.js',
@@ -190,8 +199,92 @@ describe('Installed package compatibility', function () {
     const manifest = JSON.parse(
       fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')
     );
+    assert.equal(manifest.bin.rclnodejs, './bin/rclnodejs.js');
     assert.equal(Object.hasOwn(manifest.dependencies, 'array-index'), false);
     assert.equal(Object.hasOwn(manifest.dependencies, 'bindings'), false);
+  });
+
+  it('exposes the rclnodejs CLI bin and scaffolds JavaScript and TypeScript packages', function () {
+    const binShim = path.join(
+      directory,
+      'node_modules',
+      '.bin',
+      process.platform === 'win32' ? 'rclnodejs.cmd' : 'rclnodejs'
+    );
+    assert.ok(fs.existsSync(binShim));
+
+    const runCliBin = (args, runEnv = env) =>
+      process.platform === 'win32'
+        ? run(
+            process.execPath,
+            [path.join(packageRoot, 'bin', 'rclnodejs.js'), ...args],
+            directory,
+            runEnv
+          )
+        : run(binShim, args, directory, runEnv);
+
+    const noRosEnv = { ...env };
+    delete noRosEnv.ROS_DISTRO;
+    delete noRosEnv.AMENT_PREFIX_PATH;
+    assert.match(runCliBin(['--help'], noRosEnv), /Usage: rclnodejs <command>/);
+
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')
+    );
+    assert.equal(
+      runCliBin(['--version'], noRosEnv),
+      `rclnodejs ${manifest.version}\n`
+    );
+
+    const scaffoldRoot = path.join(directory, 'scaffold');
+    fs.mkdirSync(scaffoldRoot);
+
+    runCliBin([
+      'create-package',
+      'starter_js',
+      '--destination-directory',
+      scaffoldRoot,
+    ]);
+    assert.ok(
+      fs.existsSync(path.join(scaffoldRoot, 'starter_js', 'src', 'index.js'))
+    );
+    assert.ok(
+      fs.existsSync(
+        path.join(scaffoldRoot, 'starter_js', 'launch', 'example.launch.py')
+      )
+    );
+
+    runCliBin([
+      'create-package',
+      'starter_ts',
+      '--typescript',
+      '--destination-directory',
+      scaffoldRoot,
+    ]);
+    const tsAppDir = path.join(scaffoldRoot, 'starter_ts');
+    assert.ok(fs.existsSync(path.join(tsAppDir, 'src', 'index.ts')));
+    assert.ok(fs.existsSync(path.join(tsAppDir, 'tsconfig.json')));
+
+    const typesLink = path.join(directory, 'node_modules', '@types');
+    fs.symlinkSync(
+      path.join(root, 'node_modules', '@types'),
+      typesLink,
+      'junction'
+    );
+    try {
+      run(
+        process.execPath,
+        [
+          path.join(root, 'node_modules/typescript/bin/tsc'),
+          '-p',
+          'tsconfig.json',
+        ],
+        tsAppDir
+      );
+    } finally {
+      fs.rmSync(typesLink, { recursive: true, force: true });
+    }
+    assert.ok(fs.existsSync(path.join(tsAppDir, 'dist', 'index.js')));
   });
 
   it('preserves typed ESM and CommonJS consumer imports', function () {
