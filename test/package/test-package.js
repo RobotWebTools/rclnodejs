@@ -183,6 +183,7 @@ describe('Installed package compatibility', function () {
       'cli/index.js',
       'cli/create_package.js',
       'cli/templates/javascript.js',
+      'cli/templates/launch.js',
       'cli/templates/typescript.js',
       'rosidl_gen/index.cjs',
       'rostsd_gen/index.cjs',

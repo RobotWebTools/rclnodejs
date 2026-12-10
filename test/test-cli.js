@@ -43,6 +43,9 @@ function createFakeRosSubprocess(calls = []) {
     calls.push({ command, args, cwd: opts.cwd });
     const pkgName = args[2];
     const getArg = (flag, fallback) => {
+      const prefix = `${flag}=`;
+      const inline = args.find((arg) => arg.startsWith(prefix));
+      if (inline !== undefined) return inline.slice(prefix.length);
       const idx = args.indexOf(flag);
       return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : fallback;
     };
@@ -50,6 +53,7 @@ function createFakeRosSubprocess(calls = []) {
     const description = getArg('--description', 'TODO: Package description');
     const pkgDir = path.join(destDir, pkgName);
     fs.mkdirSync(path.join(pkgDir, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(pkgDir, 'include', pkgName), { recursive: true });
     fs.writeFileSync(
       path.join(pkgDir, 'package.xml'),
       `<?xml version="1.0"?>
@@ -148,8 +152,7 @@ describe('rclnodejs CLI', function () {
       'my_ros_app',
       '--build-type',
       'ament_cmake',
-      '--description',
-      'Demo package',
+      '--description=Demo package',
       '--destination-directory',
       tmpRoot,
     ]);
@@ -165,6 +168,7 @@ describe('rclnodejs CLI', function () {
       assert.ok(fs.existsSync(path.join(pkgDir, file)), file);
     }
     assert.equal(fs.existsSync(path.join(pkgDir, 'README.md')), false);
+    assert.equal(fs.existsSync(path.join(pkgDir, 'include')), false);
 
     const manifest = JSON.parse(
       fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')
@@ -264,5 +268,56 @@ describe('rclnodejs CLI', function () {
     assert.equal(failRes.code, 3);
     assert.match(failRes.stderr, /exit code 3/);
     assert.doesNotMatch(failRes.stdout, /Created /);
+  });
+
+  it('handles leading-hyphen and XML special characters in description', async function () {
+    const calls = [];
+    const hyphenRes = await run(
+      [
+        'create-package',
+        'hyphen_pkg',
+        '--description=-foo',
+        '--destination-directory',
+        tmpRoot,
+      ],
+      {
+        cwd: tmpRoot,
+        env: { ROS_DISTRO: 'jazzy' },
+        runSubprocess: createFakeRosSubprocess(calls),
+      }
+    );
+    assert.equal(hyphenRes.code, EXIT_CODES.OK, hyphenRes.stderr);
+    assert.ok(calls[0].args.includes('--description=-foo'));
+
+    const xmlDesc = 'Robots & sensors <demo> $&';
+    const xmlRes = await run(
+      [
+        'create-package',
+        'xml_pkg',
+        `--description=${xmlDesc}`,
+        '--destination-directory',
+        tmpRoot,
+      ],
+      {
+        cwd: tmpRoot,
+        env: { ROS_DISTRO: 'jazzy' },
+        runSubprocess: createFakeRosSubprocess(calls),
+      }
+    );
+    assert.equal(xmlRes.code, EXIT_CODES.OK, xmlRes.stderr);
+
+    const pkgDir = path.join(tmpRoot, 'xml_pkg');
+    const packageXml = fs.readFileSync(
+      path.join(pkgDir, 'package.xml'),
+      'utf8'
+    );
+    assert.match(
+      packageXml,
+      /<description>Robots &amp; sensors &lt;demo&gt; \$&amp;<\/description>/
+    );
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')
+    );
+    assert.equal(manifest.description, xmlDesc);
   });
 });

@@ -26,13 +26,13 @@ import path from 'node:path';
 import {
   CliError,
   EXIT_CODES,
-  getCMakeRules,
   loadCliPackageInfo,
-  renderLaunchFile,
   renderPackageJson,
 } from './common.js';
-import { renderJsEntryPoint } from './templates/javascript.js';
+import { CMAKE_RULES_JS, renderJsEntryPoint } from './templates/javascript.js';
+import { renderLaunchFile } from './templates/launch.js';
 import {
+  CMAKE_RULES_TS,
   TYPESCRIPT_DEV_DEPENDENCIES,
   renderTsConfig,
   renderTsEntryPoint,
@@ -169,6 +169,67 @@ function parseCreatePackageArgs(argv) {
 }
 
 /**
+ * Escape XML text characters for element bodies such as `<description>`.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function escapeXmlText(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Escape raw XML characters that `ros2 pkg create` interpolated verbatim into
+ * `<description>...</description>`. Leaves already-escaped manifests unchanged.
+ *
+ * @param {string} content
+ * @param {string} description
+ * @returns {{ changed: boolean, content: string }}
+ */
+function patchPackageXml(content, description) {
+  const escaped = escapeXmlText(description);
+  if (escaped === description) {
+    return { changed: false, content };
+  }
+  const rawTag = `<description>${description}</description>`;
+  if (!content.includes(rawTag)) {
+    return { changed: false, content };
+  }
+  return {
+    changed: true,
+    content: content.replace(
+      rawTag,
+      () => `<description>${escaped}</description>`
+    ),
+  };
+}
+
+/**
+ * Remove the empty `include/<packageName>` and `include` directories created
+ * by `ros2 pkg create --build-type ament_cmake` when unused.
+ *
+ * @param {string} packageDir
+ * @param {string} packageName
+ */
+function removeEmptyIncludeDir(packageDir, packageName) {
+  for (const dir of [
+    path.join(packageDir, 'include', packageName),
+    path.join(packageDir, 'include'),
+  ]) {
+    if (
+      fs.existsSync(dir) &&
+      fs.statSync(dir).isDirectory() &&
+      fs.readdirSync(dir).length === 0
+    ) {
+      fs.rmdirSync(dir);
+    }
+  }
+}
+
+/**
  * Insert rclnodejs build/install rules into a `CMakeLists.txt` file unless
  * `install(` rules are already present. Places the rules immediately before
  * `ament_package()` when present.
@@ -182,7 +243,7 @@ function patchCMakeLists(content, typescript = false) {
     return { changed: false, content };
   }
 
-  const cmakeRules = getCMakeRules(typescript);
+  const cmakeRules = typescript ? CMAKE_RULES_TS : CMAKE_RULES_JS;
   const amentMatch = /^\s*ament_package\s*\(\s*\)/m.exec(content);
   if (amentMatch) {
     const before = content.slice(0, amentMatch.index).trimEnd();
@@ -305,8 +366,7 @@ async function createPackage(options, runtime = {}) {
     options.packageName,
     '--build-type',
     'ament_cmake',
-    '--description',
-    options.description,
+    `--description=${options.description}`,
     '--destination-directory',
     destDir,
   ];
@@ -348,6 +408,13 @@ async function createPackage(options, runtime = {}) {
       EXIT_CODES.ERROR
     );
   }
+  const packageXmlPatch = patchPackageXml(
+    fs.readFileSync(packageXmlPath, 'utf8'),
+    options.description
+  );
+  if (packageXmlPatch.changed) {
+    fs.writeFileSync(packageXmlPath, packageXmlPatch.content, 'utf8');
+  }
 
   const cmakePath = path.join(packageDir, 'CMakeLists.txt');
   if (!fs.existsSync(cmakePath)) {
@@ -363,6 +430,8 @@ async function createPackage(options, runtime = {}) {
   if (cmakePatch.changed) {
     fs.writeFileSync(cmakePath, cmakePatch.content, 'utf8');
   }
+
+  removeEmptyIncludeDir(packageDir, options.packageName);
 
   const languageFiles = typescript
     ? [
