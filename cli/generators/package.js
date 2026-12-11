@@ -12,160 +12,37 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// JavaScript and TypeScript ROS 2 package scaffolding for
-// `rclnodejs create-package`.
+// ROS 2 package generator for JavaScript and TypeScript rclnodejs projects.
 //
 // Pure JavaScript: never loads the native addon. Delegates ROS 2 package
 // skeleton creation to `ros2 pkg create` with an argument array (no shell
-// interpolation), then overlays Node.js/TypeScript files without running
+// interpolation), then overlays rendered template files without running
 // `npm install` automatically.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  CliError,
-  EXIT_CODES,
-  loadCliPackageInfo,
-  renderPackageJson,
-} from './common.js';
-import { CMAKE_RULES_JS, renderJsEntryPoint } from './templates/javascript.js';
-import { renderLaunchFile } from './templates/launch.js';
-import {
-  CMAKE_RULES_TS,
-  TYPESCRIPT_DEV_DEPENDENCIES,
-  renderTsConfig,
-  renderTsEntryPoint,
-} from './templates/typescript.js';
+import { fileURLToPath } from 'node:url';
+import { CliError, EXIT_CODES, loadCliPackageInfo } from '../common.js';
 
 const DEFAULT_DESCRIPTION = 'TODO: Package description';
-
-const ROS_PACKAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
-
-const CREATE_PACKAGE_HELP = `Usage: rclnodejs create-package <package-name> [options]
-
-Create a JavaScript or TypeScript ROS 2 package configured for rclnodejs.
-
-Options:
-      --description <text>         Package description (default: "${DEFAULT_DESCRIPTION}")
-      --destination-directory <d>  Directory in which to create the package (default: current directory)
-      --typescript                 Configure as a TypeScript Node.js project
-  -h, --help                       Show this help
-`;
-
-const VALUE_OPTION_FIELDS = new Map([
-  ['--description', 'description'],
-  ['--destination-directory', 'destinationDirectory'],
-]);
+const TEMPLATES_ROOT = fileURLToPath(new URL('../templates', import.meta.url));
+const TEMPLATE_SUFFIX = '.tmpl';
+const CMAKE_RULES_FILENAME = 'CMakeLists.rules.cmake';
+const SHARED_LAUNCH_TEMPLATE = path.join(
+  TEMPLATES_ROOT,
+  'launch',
+  'example.launch.py.tmpl'
+);
 
 /**
- * Validate a ROS 2 package name.
+ * Build the default ROS 2 node name for a validated package name.
  *
  * @param {string} packageName
+ * @returns {string}
  */
-function validatePackageName(packageName) {
-  if (!packageName || !ROS_PACKAGE_NAME_RE.test(packageName)) {
-    throw new CliError(
-      `Invalid ROS 2 package name "${packageName}": use lowercase letters, digits, and underscores starting with a letter.`,
-      EXIT_CODES.USAGE
-    );
-  }
-}
-
-/**
- * Parse arguments for `rclnodejs create-package`.
- *
- * @param {string[]} argv
- * @returns {object}
- */
-function parseCreatePackageArgs(argv) {
-  const options = {
-    help: false,
-    packageName: null,
-    description: DEFAULT_DESCRIPTION,
-    destinationDirectory: null,
-    typescript: false,
-  };
-
-  let positionalOnly = false;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-
-    if (!positionalOnly && arg === '--') {
-      positionalOnly = true;
-      continue;
-    }
-
-    if (!positionalOnly && (arg === '-h' || arg === '--help')) {
-      options.help = true;
-      return options;
-    }
-
-    if (!positionalOnly && arg === '--typescript') {
-      options.typescript = true;
-      continue;
-    }
-
-    if (!positionalOnly && arg.startsWith('--')) {
-      const eqIndex = arg.indexOf('=');
-      const flag = eqIndex === -1 ? arg : arg.slice(0, eqIndex);
-      const field = VALUE_OPTION_FIELDS.get(flag);
-      if (!field) {
-        throw new CliError(
-          `Unknown option for "create-package": ${flag}`,
-          EXIT_CODES.USAGE
-        );
-      }
-      let value;
-      if (eqIndex !== -1) {
-        value = arg.slice(eqIndex + 1);
-        if (!value) {
-          throw new CliError(
-            `Option "${flag}" requires a non-empty value.`,
-            EXIT_CODES.USAGE
-          );
-        }
-      } else {
-        value = argv[i + 1];
-        if (!value || value.startsWith('-')) {
-          throw new CliError(
-            `Option "${flag}" requires a value.`,
-            EXIT_CODES.USAGE
-          );
-        }
-        i += 1;
-      }
-      options[field] = value;
-      continue;
-    }
-
-    if (!positionalOnly && arg.startsWith('-')) {
-      throw new CliError(
-        `Unknown option for "create-package": ${arg}`,
-        EXIT_CODES.USAGE
-      );
-    }
-
-    if (!options.packageName) {
-      options.packageName = arg;
-    } else {
-      throw new CliError(
-        `Unexpected positional argument for "create-package": ${arg}`,
-        EXIT_CODES.USAGE
-      );
-    }
-  }
-
-  if (!options.packageName) {
-    throw new CliError(
-      'Missing required argument: <package-name>',
-      EXIT_CODES.USAGE
-    );
-  }
-
-  validatePackageName(options.packageName);
-
-  return options;
+function toRosNodeName(packageName) {
+  return `${packageName}_node`;
 }
 
 /**
@@ -235,15 +112,14 @@ function removeEmptyIncludeDir(packageDir, packageName) {
  * `ament_package()` when present.
  *
  * @param {string} content
- * @param {boolean} [typescript=false]
+ * @param {string} cmakeRules
  * @returns {{ changed: boolean, content: string }}
  */
-function patchCMakeLists(content, typescript = false) {
+function patchCMakeLists(content, cmakeRules) {
   if (/^\s*install\s*\(/m.test(content)) {
     return { changed: false, content };
   }
 
-  const cmakeRules = typescript ? CMAKE_RULES_TS : CMAKE_RULES_JS;
   const amentMatch = /^\s*ament_package\s*\(\s*\)/m.exec(content);
   if (amentMatch) {
     const before = content.slice(0, amentMatch.index).trimEnd();
@@ -258,6 +134,71 @@ function patchCMakeLists(content, typescript = false) {
     changed: true,
     content: `${content.trimEnd()}\n\n${cmakeRules}`,
   };
+}
+
+/**
+ * Replace `{{key}}` placeholders in a template string.
+ *
+ * @param {string} content
+ * @param {Record<string, string>} variables
+ * @returns {string}
+ */
+function renderTemplate(content, variables) {
+  return content.replace(/\{\{(\w+)\}\}/g, (match, key) =>
+    Object.hasOwn(variables, key) ? variables[key] : match
+  );
+}
+
+/**
+ * Render a `package.json.tmpl` file via JSON serialization so metadata strings
+ * with quotes, backslashes, or newlines remain valid JSON.
+ *
+ * @param {string} templatePath
+ * @param {{ name: string, description: string, rclnodejsVersion: string }} metadata
+ * @returns {string}
+ */
+function renderPackageManifest(
+  templatePath,
+  { name, description, rclnodejsVersion }
+) {
+  const manifest = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
+  manifest.name = name;
+  manifest.description = description;
+  manifest.dependencies = {
+    ...manifest.dependencies,
+    rclnodejs: rclnodejsVersion,
+  };
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+/**
+ * Recursively collect `*.tmpl` files under a template directory in sorted order.
+ *
+ * @param {string} dir
+ * @param {string} [rootDir=dir]
+ * @returns {Array<{ sourcePath: string, targetRelPath: string }>}
+ */
+function collectTemplateFiles(dir, rootDir = dir) {
+  const entries = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const files = [];
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectTemplateFiles(fullPath, rootDir));
+    } else if (entry.isFile() && entry.name.endsWith(TEMPLATE_SUFFIX)) {
+      const relPath = path
+        .relative(rootDir, fullPath)
+        .split(path.sep)
+        .join('/');
+      files.push({
+        sourcePath: fullPath,
+        targetRelPath: relPath.slice(0, -TEMPLATE_SUFFIX.length),
+      });
+    }
+  }
+  return files;
 }
 
 /**
@@ -318,14 +259,19 @@ function spawnSubprocess(command, args, { cwd, env, stdout, stderr }) {
 }
 
 /**
- * Execute `create-package` for a JavaScript or TypeScript ROS 2 package.
+ * Generate a JavaScript or TypeScript ROS 2 package configured for rclnodejs.
  *
- * @param {object} options - Parsed options from `parseCreatePackageArgs`.
+ * @param {object} options
+ * @param {string} options.packageName
+ * @param {string} [options.description]
+ * @param {string|null} [options.destinationDirectory]
+ * @param {boolean} [options.typescript=false]
  * @param {object} [runtime]
  * @returns {Promise<object>}
  */
-async function createPackage(options, runtime = {}) {
+async function generatePackage(options, runtime = {}) {
   const typescript = Boolean(options.typescript);
+  const description = options.description || DEFAULT_DESCRIPTION;
   const stdout = runtime.stdout || process.stdout;
   const stderr = runtime.stderr || process.stderr;
   const cwd = path.resolve(runtime.cwd || process.cwd());
@@ -366,7 +312,7 @@ async function createPackage(options, runtime = {}) {
     options.packageName,
     '--build-type',
     'ament_cmake',
-    `--description=${options.description}`,
+    `--description=${description}`,
     '--destination-directory',
     destDir,
   ];
@@ -410,12 +356,16 @@ async function createPackage(options, runtime = {}) {
   }
   const packageXmlPatch = patchPackageXml(
     fs.readFileSync(packageXmlPath, 'utf8'),
-    options.description
+    description
   );
   if (packageXmlPatch.changed) {
     fs.writeFileSync(packageXmlPath, packageXmlPatch.content, 'utf8');
   }
 
+  const templateDir = path.join(
+    TEMPLATES_ROOT,
+    typescript ? 'typescript' : 'javascript'
+  );
   const cmakePath = path.join(packageDir, 'CMakeLists.txt');
   if (!fs.existsSync(cmakePath)) {
     throw new CliError(
@@ -423,9 +373,13 @@ async function createPackage(options, runtime = {}) {
       EXIT_CODES.ERROR
     );
   }
+  const cmakeRules = fs.readFileSync(
+    path.join(templateDir, CMAKE_RULES_FILENAME),
+    'utf8'
+  );
   const cmakePatch = patchCMakeLists(
     fs.readFileSync(cmakePath, 'utf8'),
-    typescript
+    cmakeRules
   );
   if (cmakePatch.changed) {
     fs.writeFileSync(cmakePath, cmakePatch.content, 'utf8');
@@ -433,34 +387,36 @@ async function createPackage(options, runtime = {}) {
 
   removeEmptyIncludeDir(packageDir, options.packageName);
 
-  const languageFiles = typescript
-    ? [
-        ['src/index.ts', renderTsEntryPoint(options.packageName)],
-        ['tsconfig.json', renderTsConfig()],
-      ]
-    : [['src/index.js', renderJsEntryPoint(options.packageName)]];
+  const templateVars = {
+    packageName: options.packageName,
+    nodeName: toRosNodeName(options.packageName),
+  };
 
-  const filesToWrite = [
-    ['launch/example.launch.py', renderLaunchFile(options.packageName)],
-    ...languageFiles,
-    [
-      'package.json',
-      renderPackageJson({
-        name: options.packageName,
-        description: options.description,
-        rclnodejsVersion,
-        typescript,
-        devDependencies: typescript ? TYPESCRIPT_DEV_DEPENDENCIES : null,
-      }),
-    ],
-  ];
+  const templateFiles = collectTemplateFiles(templateDir);
+  const hasLaunchTemplate = templateFiles.some(
+    (file) => file.targetRelPath === 'launch/example.launch.py'
+  );
+  if (!hasLaunchTemplate) {
+    templateFiles.unshift({
+      sourcePath: SHARED_LAUNCH_TEMPLATE,
+      targetRelPath: 'launch/example.launch.py',
+    });
+  }
 
   const createdFiles = [];
-  for (const [relativePath, content] of filesToWrite) {
-    const fullPath = path.join(packageDir, relativePath);
+  for (const { sourcePath, targetRelPath } of templateFiles) {
+    const content =
+      targetRelPath === 'package.json'
+        ? renderPackageManifest(sourcePath, {
+            name: options.packageName,
+            description,
+            rclnodejsVersion,
+          })
+        : renderTemplate(fs.readFileSync(sourcePath, 'utf8'), templateVars);
+    const fullPath = path.join(packageDir, targetRelPath);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
     fs.writeFileSync(fullPath, content, 'utf8');
-    createdFiles.push(relativePath);
+    createdFiles.push(targetRelPath);
   }
 
   const languageLabel = typescript ? 'TypeScript' : 'JavaScript';
@@ -477,4 +433,4 @@ async function createPackage(options, runtime = {}) {
   };
 }
 
-export { CREATE_PACKAGE_HELP, createPackage, parseCreatePackageArgs };
+export { DEFAULT_DESCRIPTION, generatePackage };

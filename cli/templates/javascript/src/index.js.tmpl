@@ -1,0 +1,28 @@
+import rclnodejs from 'rclnodejs';
+
+// Create a node that publishes a message to the 'foo' topic every 1 second.
+// View the topic from the ROS 2 CLI:
+//   ros2 topic echo /foo std_msgs/msg/String
+async function main() {
+  await rclnodejs.init();
+  const node = new rclnodejs.Node('{{nodeName}}');
+
+  const publisher = node.createPublisher('std_msgs/msg/String', 'foo');
+  let count = 0;
+  const msg = rclnodejs.createMessageObject('std_msgs/msg/String');
+  node.createTimer(1_000_000_000n, () => {
+    count += 1;
+    msg.data = `msg: ${count}`;
+    publisher.publish(msg);
+  });
+
+  node.spin();
+  console.log(
+    "Use this command to view the node's published messages: ros2 topic echo /foo std_msgs/msg/String"
+  );
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

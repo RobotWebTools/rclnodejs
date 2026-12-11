@@ -31,52 +31,39 @@ node.spin();
 
 ## Documentation
 
-- Reference: [API Documentation](https://robotwebtools.github.io/rclnodejs/docs/index.html), [CLI guide](./cli/README.md), [Web SDK guide](./web/README.md), [Tutorials](./tutorials/)
-- Project docs: [Efficient Usage Tips](./docs/EFFICIENCY.md), [FAQ and Known Issues](./docs/FAQ.md), [Building from Scratch](./docs/BUILDING.md), [Contributing](./docs/CONTRIBUTING.md)
+- Reference: [Tutorials](./tutorials/), [API Documentation](https://robotwebtools.github.io/rclnodejs/docs/index.html), [Web SDK guide](./web/README.md), [rosocket](./rosocket/README.md), [CLI guide](./cli/README.md)
+- Project docs: [FAQ and Known Issues](./docs/FAQ.md), [Building from Scratch](./docs/BUILDING.md), [Efficient Usage Tips](./docs/EFFICIENCY.md), [Contributing](./docs/CONTRIBUTING.md)
 
 ## Installation
 
-### Prerequisites
-
-- [Node.js](https://nodejs.org/en/) version >= 20.20.2
-- [ROS 2 SDK](https://docs.ros.org/en/lyrical/Installation.html)
-
-Source your ROS 2 environment before installing, building or running rclnodejs:
+Prerequisites: [Node.js](https://nodejs.org/en/) >= 20.20.2 and a sourced [ROS 2 SDK](https://docs.ros.org/en/lyrical/Installation.html).
 
 ```bash
 source /opt/ros/<distro>/setup.bash
-```
-
-### Add rclnodejs to your project
-
-```bash
 npm i rclnodejs
 ```
 
-Install an unpublished branch or commit with `npm install RobotWebTools/rclnodejs#<branch>`. GitHub installs and source checkouts need newer Node.js/npm versions than the runtime minimum; see the [build guide](./docs/BUILDING.md).
-
 Prebuilt binaries cover Ubuntu 22.04 (Humble), 24.04 (Jazzy), and 26.04 (Lyrical) on x64 and arm64. Other platforms build from source. Set `RCLNODEJS_FORCE_BUILD=1` to force compilation, or use the [Dockerfile](./Dockerfile) for container development.
 
-### Run the examples from a clone
+To install an unpublished branch (`npm install RobotWebTools/rclnodejs#<branch>`) or build from a source checkout, see the [build guide](./docs/BUILDING.md).
+
+## CLI
+
+[rclnodejs CLI](./cli/README.md) scaffolds JavaScript and TypeScript ROS 2 `ament_cmake` packages with launch files and CMake build/install rules, migrating package creation from [rclnodejs-cli](https://github.com/RobotWebTools/rclnodejs-cli/).
 
 ```bash
-npm install
-node example/topics/publisher/publisher-example.mjs
+npx rclnodejs create-package my_ros_app # add --typescript for TypeScript
+cd my_ros_app && npm install
+colcon build --packages-select my_ros_app
+source install/setup.bash
+ros2 launch my_ros_app example.launch.py
 ```
-
-More in [example/](https://github.com/RobotWebTools/rclnodejs/tree/develop/example) and step-by-step guides in [tutorials/](./tutorials/).
 
 ## Bring ROS 2 to the Web
 
-Build robot dashboards, control panels, and 3D visualizations in JavaScript or TypeScript. Your browser app connects to a Node.js runtime that handles ROS 2 communication.
-
 ### Typed Web SDK
 
-[rclnodejs/web](./web/README.md) provides `call`, `publish`, `subscribe`, and `action`, with payload types derived from your generated ROS interfaces.
-
-- Choose which services, topics, and actions to expose in `web.json` or CLI flags. Unlisted operations are rejected before reaching ROS 2.
-- Use WebSocket for all four operations, or HTTP/SSE for service calls, publishing, and actions. HTTP endpoints also work with `curl` and Postman.
-- Export OpenAPI 3.1 with `rclnodejs-web openapi` for API explorers and client generation.
+[rclnodejs/web](./web/README.md) provides `call`, `publish`, `subscribe`, and `action` over WebSocket and HTTP/SSE, with allow-list access control, OpenAPI 3.1 export, and payload types from your generated ROS interfaces.
 
 With the [runtime](./web/README.md#server) and a ROS `/add_two_ints` service running:
 
@@ -93,41 +80,19 @@ console.log(reply.sum);
 await ros.close();
 ```
 
-SDK subscriptions and action cancellation use WebSocket; cancellation also requires server acceptance. Raw HTTP topic subscriptions are available with `--http-sse`.
-
-Try [Fibonacci actions in the browser](./demo/web/api-playground/javascript/README.md#fibonacci-actions), or watch a [terminal-controlled manipulator in 3D](./demo/web/manipulator/). See all [web demos](./demo/web/README.md) for setup and runnable code.
+See the [Fibonacci browser demo](./demo/web/api-playground/javascript/README.md#fibonacci-actions), [3D manipulator](./demo/web/manipulator/), and all [web demos](./demo/web/README.md).
 
 ### WebSocket URLs Without an SDK
 
-[rosocket](https://github.com/RobotWebTools/rclnodejs/blob/develop/rosocket/README.md) exposes one topic or service per WebSocket connection. Browser clients use only the built-in `WebSocket` and `JSON` APIs.
+[rosocket](./rosocket/README.md) exposes one topic or service per WebSocket connection using only built-in browser `WebSocket` and `JSON` APIs.
 
 ```bash
 npx rosocket --host 127.0.0.1 --port 9000 --topic /chatter:std_msgs/msg/String
 ```
 
-## Observable Subscriptions
-
-rclnodejs exposes topic subscriptions as [RxJS](https://rxjs.dev/) Observables. See the [Observable Subscriptions Tutorial](./tutorials/observable-subscriptions.md) for a runnable example and subscription cleanup.
-
-## Electron-based Visualization
-
-See the [Electron demos](./demo/electron/) for desktop ROS 2 apps and packaging with Electron Forge. The [manipulator](./demo/electron/manipulator/) uses Electron and Three.js to control a two-joint arm.
-
-## ROS 2 Interface Message Generation
-
-rclnodejs generates JavaScript bindings and TypeScript declarations during `npm install` for ROS 2 `.msg`, `.srv`, and `.action` interfaces in your sourced environment.
-
-After adding ROS interface packages, source their workspace and run from your project:
-
-```bash
-npx generate-ros-messages
-```
-
-JavaScript bindings are written to `<your-project>/node_modules/rclnodejs/generated/` and TypeScript declarations to `node_modules/rclnodejs/types/interfaces.d.ts`. For custom `.idl` files, this repo also exposes `npm run generate-messages-idl`.
-
 ## Using rclnodejs with TypeScript
 
-The package includes TypeScript declarations. Use NodeNext module resolution in `tsconfig.json`:
+The package includes TypeScript declarations. Use `NodeNext` module resolution in `tsconfig.json`:
 
 ```jsonc
 {
@@ -141,10 +106,22 @@ The package includes TypeScript declarations. Use NodeNext module resolution in 
 
 See the [TypeScript demos](./demo/typescript/).
 
+## ROS 2 Interface Message Generation
+
+JavaScript bindings and TypeScript declarations for sourced ROS 2 `.msg`, `.srv`, and `.action` interfaces are generated during `npm install`. After adding ROS interface packages, source their workspace and run:
+
+```bash
+npx generate-ros-messages
+```
+
+For custom `.idl` files in a source checkout, run `npm run generate-messages-idl`.
+
 ## More
 
-- [Benchmarks](./benchmark/README.md) record topic publishing and service request-response measurements for published rclnodejs v2.3.2, rclcpp, and rclpy on ROS 2 Lyrical.
-- [rclnodejs CLI](./cli/README.md) scaffolds JavaScript and TypeScript ROS 2 packages with launch files and CMake build/install rules (`npx rclnodejs create-package <package-name>`), migrating package creation from [rclnodejs-cli](https://github.com/RobotWebTools/rclnodejs-cli/).
+- Electron: desktop ROS 2 apps and Electron Forge packaging in [demo/electron/](./demo/electron/), including the Three.js [manipulator](./demo/electron/manipulator/).
+- Observable subscriptions: [RxJS](https://rxjs.dev/) topic observables in the [Observable Subscriptions Tutorial](./tutorials/observable-subscriptions.md).
+- Benchmarks: topic publishing and service request-response measurements for rclnodejs v2.3.2, rclcpp, and rclpy on ROS 2 Lyrical in [benchmark/README.md](./benchmark/README.md).
+- Examples from a clone: run `npm install && node example/topics/publisher/publisher-example.mjs` (see [example/](./example/) and [tutorials/](./tutorials/)).
 
 ## Contributing
 

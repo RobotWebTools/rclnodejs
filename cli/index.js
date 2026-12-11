@@ -20,9 +20,10 @@
 import { CliError, EXIT_CODES, loadCliPackageInfo } from './common.js';
 import {
   CREATE_PACKAGE_HELP,
-  createPackage,
-  parseCreatePackageArgs,
-} from './create_package.js';
+  createPackageCommand,
+} from './commands/create_package.js';
+
+const COMMANDS = new Map([[createPackageCommand.name, createPackageCommand]]);
 
 const MAIN_HELP = `Usage: rclnodejs <command> [options]
 
@@ -49,10 +50,10 @@ Exit codes:
 Run "rclnodejs <command> --help" for command options.
 `;
 
-function getCommandHelp(command) {
-  if (!command) return MAIN_HELP;
-  if (command === 'create-package') return CREATE_PACKAGE_HELP;
-  return null;
+function getCommandHelp(commandName) {
+  if (!commandName) return MAIN_HELP;
+  const command = COMMANDS.get(commandName);
+  return command ? command.help : null;
 }
 
 /**
@@ -106,14 +107,9 @@ async function runCli(argv = [], runtime = {}) {
       return EXIT_CODES.OK;
     }
 
-    if (firstArg === 'create-package') {
-      const options = parseCreatePackageArgs(argv.slice(1));
-      if (options.help) {
-        stdout.write(CREATE_PACKAGE_HELP);
-        return EXIT_CODES.OK;
-      }
-      await createPackage(options, runtime);
-      return EXIT_CODES.OK;
+    const command = COMMANDS.get(firstArg);
+    if (command) {
+      return await command.run(argv.slice(1), runtime);
     }
 
     if (firstArg.startsWith('-')) {
