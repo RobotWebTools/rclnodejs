@@ -1,0 +1,23 @@
+{
+  "name": "{{packageName}}",
+  "version": "0.0.0",
+  "description": "{{description}}",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "npm run build && node dist/index.js",
+    "start": "node dist/index.js",
+    "check-types": "tsc --noEmit",
+    "generate-messages": "generate-ros-messages",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "rclnodejs": "{{rclnodejsVersion}}"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^6.0.3"
+  }
+}
