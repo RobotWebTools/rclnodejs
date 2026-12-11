@@ -175,14 +175,39 @@ describe('rclnodejs CLI', function () {
     );
     assert.equal(manifest.name, 'my_ros_app');
     assert.equal(manifest.type, 'module');
+    assert.equal(manifest.main, 'src/index.js');
+    assert.equal(manifest.scripts.start, 'node src/index.js');
     assert.equal(manifest.description, 'Demo package');
     assert.equal(manifest.dependencies.rclnodejs, `^${repoPkg.version}`);
 
-    const cmake = fs.readFileSync(path.join(pkgDir, 'CMakeLists.txt'), 'utf8');
-    assert.ok(
-      cmake.indexOf('install(FILES') < cmake.indexOf('ament_package()')
+    const packageXml = fs.readFileSync(
+      path.join(pkgDir, 'package.xml'),
+      'utf8'
     );
-    assert.match(cmake, /DESTINATION share\/\$\{PROJECT_NAME\}\/dist/);
+    for (const dep of [
+      'ament_index_python',
+      'launch',
+      'launch_ros',
+      'std_msgs',
+    ]) {
+      assert.match(packageXml, new RegExp(`<exec_depend>${dep}</exec_depend>`));
+    }
+
+    const launchFile = fs.readFileSync(
+      path.join(pkgDir, 'launch', 'example.launch.py'),
+      'utf8'
+    );
+    assert.match(launchFile, /'src'/);
+
+    const cmake = fs.readFileSync(path.join(pkgDir, 'CMakeLists.txt'), 'utf8');
+    const installFilesIndex = cmake.indexOf('install(FILES');
+    const amentIndex = cmake.indexOf('ament_package()');
+    assert.ok(installFilesIndex >= 0 && amentIndex > installFilesIndex);
+    assert.match(
+      cmake,
+      /install\(DIRECTORY\s+src\s+DESTINATION share\/\$\{PROJECT_NAME\}\/\s*\)/
+    );
+    assert.doesNotMatch(cmake, /DESTINATION share\/\$\{PROJECT_NAME\}\/dist/);
   });
 
   it('scaffolds a TypeScript ROS 2 package', async function () {
@@ -224,9 +249,17 @@ describe('rclnodejs CLI', function () {
     );
     assert.equal(manifest.main, 'dist/index.js');
     assert.equal(manifest.scripts.build, 'tsc');
+    assert.equal(manifest.scripts.dev, 'npm run build && node dist/index.js');
+    assert.equal(manifest.scripts.start, 'node dist/index.js');
     assert.equal(manifest.dependencies.rclnodejs, `^${repoPkg.version}`);
     assert.ok(manifest.devDependencies.typescript);
     assert.ok(manifest.devDependencies['@types/node']);
+
+    const launchFile = fs.readFileSync(
+      path.join(pkgDir, 'launch', 'example.launch.py'),
+      'utf8'
+    );
+    assert.match(launchFile, /'dist'/);
 
     const tsconfig = JSON.parse(
       fs.readFileSync(path.join(pkgDir, 'tsconfig.json'), 'utf8')
@@ -234,10 +267,11 @@ describe('rclnodejs CLI', function () {
     assert.equal(tsconfig.compilerOptions.outDir, './dist');
 
     const cmake = fs.readFileSync(path.join(pkgDir, 'CMakeLists.txt'), 'utf8');
-    assert.ok(
-      cmake.indexOf('add_custom_target(${PROJECT_NAME}_ts_build ALL') <
-        cmake.indexOf('install(FILES')
+    const tsBuildIndex = cmake.indexOf(
+      'add_custom_target(${PROJECT_NAME}_ts_build ALL'
     );
+    const installFilesIndex = cmake.indexOf('install(FILES');
+    assert.ok(tsBuildIndex >= 0 && installFilesIndex > tsBuildIndex);
     assert.doesNotMatch(cmake, /DESTINATION share\/\$\{PROJECT_NAME\}\/dist/);
   });
 

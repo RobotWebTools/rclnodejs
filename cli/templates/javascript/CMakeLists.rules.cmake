@@ -4,11 +4,9 @@ install(FILES
   DESTINATION share/${PROJECT_NAME}/
 )
 
-# Copy JavaScript sources into share/${PROJECT_NAME}/dist
 install(DIRECTORY
-  src/
-  DESTINATION share/${PROJECT_NAME}/dist
-  OPTIONAL
+  src
+  DESTINATION share/${PROJECT_NAME}/
 )
 
 install(DIRECTORY

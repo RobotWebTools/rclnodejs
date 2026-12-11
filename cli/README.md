@@ -62,7 +62,7 @@ Install dependencies and run with npm:
 ```bash
 cd my_ros_app
 npm install
-npm start
+npm start          # for TypeScript: npm run dev (or npm run build && npm start)
 ```
 
 Or build and launch with ROS 2 (after `npm install`):
