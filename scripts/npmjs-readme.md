@@ -43,7 +43,9 @@ ros2 launch my_ros_app example.launch.py
 
 ### Typed Web SDK
 
-[rclnodejs/web](https://github.com/RobotWebTools/rclnodejs/blob/develop/web/README.md) provides `call`, `publish`, `subscribe`, and `action` over WebSocket and HTTP/SSE, with allow-list access control, OpenAPI 3.1 export, and payload types from your generated ROS interfaces.
+[rclnodejs/web](https://github.com/RobotWebTools/rclnodejs/blob/develop/web/README.md) supports `call`, `publish`, and `action` over WebSocket or HTTP/SSE. The SDK requires WebSocket for `subscribe` and action cancellation.
+
+The SDK derives payload types from the generated TypeScript declarations. The runtime supports allow-list access control and OpenAPI 3.1 export.
 
 With the [runtime](https://github.com/RobotWebTools/rclnodejs/blob/develop/web/README.md#server) and a ROS `/add_two_ints` service running:
 
