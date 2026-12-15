@@ -24,7 +24,7 @@ export default [
     },
     {
         ...js.configs.recommended,
-        files: ["lib/**/*.js", "index.js"],
+        files: ["lib/**/*.js", "cli/**/*.js", "index.js"],
     },
     {
         rules: {
@@ -61,7 +61,7 @@ export default [
             ecmaVersion: "latest",
             sourceType: "module",
         },
-        files: ["lib/**/*.js", "test/**/*.js", "bin/**/*.js", "rosocket/**/*.js", "index.js", "example/**/*.mjs"],
+        files: ["lib/**/*.js", "cli/**/*.js", "test/**/*.js", "bin/**/*.js", "rosocket/**/*.js", "index.js", "example/**/*.mjs"],
         rules: {
             ...eslintPluginPrettierRecommended.rules,
         },
