@@ -77,6 +77,30 @@ ament_package()
   };
 }
 
+function assertSharedCMakeRules(cmake) {
+  assert.match(
+    cmake,
+    /if\(NOT AMENT_CMAKE_SYMLINK_INSTALL\)\s+set\(node_install_permissions USE_SOURCE_PERMISSIONS\)/
+  );
+  const exclusions = cmake.match(
+    /list\(APPEND AMENT_LINT_AUTO_EXCLUDE([^)]+)\)/
+  );
+  assert.ok(exclusions);
+  const excluded = exclusions[1].trim().split(/\s+/);
+  for (const linter of ['cppcheck', 'uncrustify']) {
+    assert.ok(excluded.includes(`ament_cmake_${linter}`));
+  }
+  for (const [linter, target] of [
+    ['flake8', 'launch'],
+    ['pep257', 'launch'],
+    ['lint_cmake', 'CMakeLists.txt'],
+    ['xmllint', 'package.xml'],
+  ]) {
+    assert.ok(excluded.includes(`ament_cmake_${linter}`));
+    assert.ok(cmake.includes(`ament_${linter}(${target})`));
+  }
+}
+
 describe('rclnodejs CLI', function () {
   let tmpRoot;
 
@@ -210,9 +234,10 @@ describe('rclnodejs CLI', function () {
         installFilesIndex > guardIndex &&
         amentIndex > installFilesIndex
     );
+    assertSharedCMakeRules(cmake);
     assert.match(
       cmake,
-      /install\(DIRECTORY\s+src\s+node_modules\s+DESTINATION share\/\$\{PROJECT_NAME\}\/\s*\)/
+      /install\(DIRECTORY\s+src\s+node_modules\s+DESTINATION share\/\$\{PROJECT_NAME\}\/\s+\$\{node_install_permissions\}\s*\)/
     );
     assert.doesNotMatch(cmake, /DESTINATION share\/\$\{PROJECT_NAME\}\/dist/);
   });
@@ -286,9 +311,10 @@ describe('rclnodejs CLI', function () {
         tsBuildIndex > guardIndex &&
         installFilesIndex > tsBuildIndex
     );
+    assertSharedCMakeRules(cmake);
     assert.match(
       cmake,
-      /install\(DIRECTORY\s+dist\s+node_modules\s+DESTINATION share\/\$\{PROJECT_NAME\}\/\s*\)/
+      /install\(DIRECTORY\s+dist\s+node_modules\s+DESTINATION share\/\$\{PROJECT_NAME\}\/\s+\$\{node_install_permissions\}\s*\)/
     );
     assert.doesNotMatch(cmake, /DESTINATION share\/\$\{PROJECT_NAME\}\/dist/);
   });

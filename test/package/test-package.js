@@ -183,6 +183,7 @@ describe('Installed package compatibility', function () {
       'cli/index.js',
       'cli/commands/create_package.js',
       'cli/generators/package.js',
+      'cli/templates/CMakeLists.rules.cmake',
       'cli/templates/launch/example.launch.py.tmpl',
       'cli/templates/javascript/CMakeLists.rules.cmake',
       'cli/templates/javascript/package.json.tmpl',

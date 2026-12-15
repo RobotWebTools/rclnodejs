@@ -405,10 +405,9 @@ async function generatePackage(options, runtime = {}) {
       EXIT_CODES.ERROR
     );
   }
-  const cmakeRules = fs.readFileSync(
-    path.join(templateDir, CMAKE_RULES_FILENAME),
-    'utf8'
-  );
+  const cmakeRules = [TEMPLATES_ROOT, templateDir]
+    .map((dir) => fs.readFileSync(path.join(dir, CMAKE_RULES_FILENAME), 'utf8'))
+    .join('\n');
   const cmakePatch = patchCMakeLists(
     fs.readFileSync(cmakePath, 'utf8'),
     cmakeRules
