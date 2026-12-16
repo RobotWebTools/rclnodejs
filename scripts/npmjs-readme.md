@@ -29,7 +29,7 @@ Prebuilt binaries cover Ubuntu 22.04 (Humble), 24.04 (Jazzy), and 26.04 (Lyrical
 
 ## CLI
 
-[rclnodejs CLI](https://github.com/RobotWebTools/rclnodejs/blob/develop/cli/README.md) scaffolds JavaScript and TypeScript ROS 2 `ament_cmake` packages with launch files and CMake build/install rules.
+The [rclnodejs CLI](https://github.com/RobotWebTools/rclnodejs/blob/develop/cli/README.md) is a Node.js companion to the ROS 2 CLI (`ros2`) for developing ROS 2 applications in JavaScript and TypeScript.
 
 ```bash
 npx rclnodejs create-package my_ros_app # add --typescript for TypeScript
@@ -38,6 +38,8 @@ colcon build --packages-select my_ros_app
 source install/setup.bash
 ros2 launch my_ros_app example.launch.py
 ```
+
+Run `npx rclnodejs --help` to list all available commands.
 
 ## Bring ROS 2 to the Web
 

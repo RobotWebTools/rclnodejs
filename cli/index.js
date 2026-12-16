@@ -22,8 +22,12 @@ import {
   CREATE_PACKAGE_HELP,
   createPackageCommand,
 } from './commands/create_package.js';
+import { interfaceCommand } from './commands/interface.js';
 
-const COMMANDS = new Map([[createPackageCommand.name, createPackageCommand]]);
+const COMMANDS = new Map([
+  [createPackageCommand.name, createPackageCommand],
+  [interfaceCommand.name, interfaceCommand],
+]);
 
 const MAIN_HELP = `Usage: rclnodejs <command> [options]
 
@@ -31,6 +35,7 @@ CLI for scaffolding and working with rclnodejs projects.
 
 Commands:
   create-package <name>   Create a JavaScript or TypeScript ROS 2 package
+  interface show <type>   Show a ROS 2 definition and project bindings
   help [command]          Show help for the CLI or a command
 
 Global options:

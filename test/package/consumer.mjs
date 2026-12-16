@@ -49,6 +49,11 @@ try {
   assert.equal(custom.header.frame_id, 'packed_frame');
   assert.equal(custom.label, 'custom interface');
   assert.equal(custom.serial, 9007199254740993n);
+  const CustomString = rcl.require('tsdown_test_msgs/msg/String');
+  assert.equal(CustomString.isPrimitive(), false);
+  const text = new CustomString({ header: { frame_id: 'map' }, label: 'test' });
+  assert.equal(text.header.frame_id, 'map');
+  assert.equal(text.label, 'test');
   const Fibonacci = rcl.require('example_interfaces/action/Fibonacci');
   const scope = `/package_${process.pid}`;
   const node = rcl.createNode(`package_${format}_${process.pid}`);
