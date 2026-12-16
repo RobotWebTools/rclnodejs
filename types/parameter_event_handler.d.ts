@@ -69,6 +69,9 @@ declare module 'rclnodejs' {
     /**
      * Add a callback for a specific parameter on a specific node.
      *
+     * Callbacks for the same parameter on the same node run in reverse
+     * registration order (FILO).
+     *
      * @param parameterName - Name of the parameter to monitor.
      * @param nodeName - Fully qualified name of the node (e.g., '/my_node').
      * @param callback - Called with the parameter message when it changes.
@@ -89,6 +92,9 @@ declare module 'rclnodejs' {
 
     /**
      * Add a callback that is invoked for every parameter event.
+     *
+     * Event callbacks run in reverse registration order (FILO) after all
+     * matching parameter callbacks.
      *
      * @param callback - Called with the full ParameterEvent message.
      * @returns A handle for removing this callback later.

@@ -17,7 +17,10 @@ import rclnodejs from '../index.js';
 
 function createFakeHandlerNode(subscription) {
   return {
-    createSubscription: () => subscription,
+    createSubscription(_type, _topic, _options, callback) {
+      this.emitParameterEvent = callback;
+      return subscription;
+    },
     destroySubscription: () => {},
     getFullyQualifiedName: () => '/test_ns/peh_handler_node',
     name: () => 'peh_handler_node',
@@ -302,6 +305,80 @@ describe('ParameterEventHandler tests', function () {
       assert.throws(() => {
         handler.removeParameterEventCallback(handle);
       });
+    });
+  });
+
+  describe('callback changes during dispatch', function () {
+    const event = {
+      node: '/target',
+      new_parameters: [{ name: 'gain' }],
+      changed_parameters: [{ name: 'rate' }],
+      deleted_parameters: [],
+    };
+    let source;
+    let calls;
+
+    beforeEach(function () {
+      source = createFakeHandlerNode({});
+      handler = new rclnodejs.ParameterEventHandler(source);
+      calls = [];
+    });
+
+    it('defers new parameter and event callbacks until the next event', function () {
+      handler.addParameterCallback('rate', event.node, () =>
+        calls.push('rate')
+      );
+      handler.addParameterEventCallback(() => calls.push('event'));
+      const self = handler.addParameterCallback('gain', event.node, () => {
+        calls.push('gain');
+        handler.removeParameterCallback(self);
+        handler.addParameterCallback('rate', event.node, () => {
+          calls.push('new rate');
+        });
+        handler.addParameterEventCallback(() => calls.push('new event'));
+      });
+
+      source.emitParameterEvent(event);
+      assert.deepStrictEqual(calls, ['gain', 'rate', 'event']);
+      calls.length = 0;
+      source.emitParameterEvent(event);
+      assert.deepStrictEqual(calls, ['new rate', 'rate', 'new event', 'event']);
+    });
+
+    it('skips callbacks removed before their turn', function () {
+      const parameterHandle = handler.addParameterCallback(
+        'gain',
+        event.node,
+        () => {
+          calls.push('removed parameter');
+        }
+      );
+      handler.addParameterCallback('gain', event.node, () => {
+        calls.push('gain');
+        handler.removeParameterCallback(parameterHandle);
+      });
+      const eventHandle = handler.addParameterEventCallback(() => {
+        calls.push('removed event');
+      });
+      handler.addParameterEventCallback(() => {
+        calls.push('event');
+        handler.removeParameterEventCallback(eventHandle);
+      });
+
+      source.emitParameterEvent(event);
+      assert.deepStrictEqual(calls, ['gain', 'event']);
+    });
+
+    it('stops dispatch when a callback destroys the handler', function () {
+      handler.addParameterCallback('gain', event.node, () =>
+        calls.push('gain')
+      );
+      handler.addParameterCallback('gain', event.node, () => handler.destroy());
+      handler.addParameterEventCallback(() => calls.push('event'));
+
+      source.emitParameterEvent(event);
+      assert.ok(handler.isDestroyed());
+      assert.deepStrictEqual(calls, []);
     });
   });
 
