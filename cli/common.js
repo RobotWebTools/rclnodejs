@@ -76,7 +76,8 @@ function resolveProjectPackage(cwd) {
     const local = path.join(dir, 'node_modules', 'rclnodejs', 'package.json');
     if (
       manifest === path.join(dir, 'package.json') ||
-      (fs.existsSync(local) && fs.realpathSync(local) === manifest)
+      (fs.existsSync(local) &&
+        fs.realpathSync(local) === fs.realpathSync(manifest))
     ) {
       const root = path.dirname(manifest);
       const { name, version } = loadCliPackageInfo(root);

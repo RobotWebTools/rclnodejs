@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -235,6 +236,33 @@ describe('rclnodejs CLI', function () {
           return { status: 0 };
         },
       };
+    });
+
+    it('accepts a linked installation with --preserve-symlinks', function () {
+      writeSchema(type);
+      const target = path.join(tmpRoot, 'workspace-package');
+      fs.renameSync(projectRoot, target);
+      fs.symlinkSync(target, projectRoot, 'junction');
+
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--preserve-symlinks',
+          '--input-type=module',
+          '-e',
+          `import { runCli } from './cli/index.js';
+           process.exitCode = await runCli(process.argv.slice(2), {
+             cwd: process.argv[1],
+             runSubprocess: async () => ({ status: 0 }),
+           });`,
+          tmpRoot,
+          ...args,
+        ],
+        { cwd: repoRoot, encoding: 'utf8' }
+      );
+      assert.equal(result.status, EXIT_CODES.OK, result.stderr);
+      assert.match(result.stdout, /rclnodejs 2\.1\.0/);
+      assert.match(result.stdout, /Schema: available/);
     });
 
     it('does not fall back to the CLI installation outside a project', async function () {
