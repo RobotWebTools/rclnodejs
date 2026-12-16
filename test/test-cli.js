@@ -18,6 +18,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXIT_CODES, runCli } from '../cli/index.js';
+import { validateInterface } from '../cli/interface_validator.js';
+import generateAction from '../rosidl_gen/templates/action-template.cjs';
+import generateService from '../rosidl_gen/templates/service-template.cjs';
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -132,9 +135,29 @@ describe('rclnodejs CLI', function () {
     assert.equal(version.stdout, `rclnodejs ${repoPkg.version}\n`);
   });
 
+  it('shows interface help without a ROS environment or project', async function () {
+    const options = { cwd: tmpRoot, env: {} };
+    const help = await run(['interface', 'show', '--help'], options);
+    assert.equal(help.code, EXIT_CODES.OK, help.stderr);
+    assert.match(help.stdout, /Usage: rclnodejs interface show <type>/);
+    assert.equal(
+      (await run(['help', 'interface'], options)).stdout,
+      help.stdout
+    );
+    assert.match((await run(['--help'], options)).stdout, /interface show/);
+  });
+
   it('rejects invalid usage with exit code 2', async function () {
     const invalidCases = [
       ['unknown-cmd'],
+      ['interface'],
+      ['interface', 'list'],
+      ['interface', 'show'],
+      ['interface', 'show', 'std_msgs/String'],
+      ['interface', 'show', 'pkg/other/Type'],
+      ['interface', 'show', '../msg/String'],
+      ['interface', 'show', 'std_msgs/msg/String', 'extra'],
+      ['interface', 'show', 'std_msgs/msg/String', '--unknown'],
       ['create-package'],
       ['create-package', 'my_pkg', '--unknown-flag'],
       ['create-package', 'Invalid-Ros-Pkg'],
@@ -146,6 +169,279 @@ describe('rclnodejs CLI', function () {
       assert.equal(res.stdout, '');
       assert.match(res.stderr, /^error:/);
     }
+  });
+
+  describe('interface show', function () {
+    const type = 'custom_msgs/msg/Envelope';
+    const args = ['interface', 'show', type];
+    let projectRoot;
+    let options;
+
+    function bindingFile(target) {
+      const [pkg] = target.split('/');
+      const dir = path.join(projectRoot, 'generated', pkg);
+      fs.mkdirSync(dir, { recursive: true });
+      return path.join(dir, `${target.replaceAll('/', '__')}.js`);
+    }
+
+    function writeSchema(target, fields = [], identity = target) {
+      const [pkgName, , msgName] = identity.split('/');
+      const schema = { msgName, baseType: { pkgName, type: msgName }, fields };
+      fs.writeFileSync(
+        bindingFile(target),
+        `class Wrapper { static get ROSMessageDef() { return ${JSON.stringify(schema)}; } }`
+      );
+    }
+
+    function writeEntry(target, kind, identity = target) {
+      const [pkgName, subFolder, interfaceName] = identity.split('/');
+      const info = { pkgName, subFolder, interfaceName };
+      const source =
+        kind === 'action'
+          ? generateAction({ actionInfo: info })
+          : generateService({ serviceInfo: info });
+      fs.writeFileSync(
+        bindingFile(target),
+        `throw new Error("must not load");\n${source}`
+      );
+    }
+
+    function inspect(target) {
+      return run(['interface', 'show', target], {
+        cwd: tmpRoot,
+        runSubprocess: async () => ({ status: 0 }),
+      });
+    }
+
+    beforeEach(function () {
+      projectRoot = path.join(tmpRoot, 'node_modules', 'rclnodejs');
+      fs.mkdirSync(path.join(projectRoot, 'types'), { recursive: true });
+      fs.writeFileSync(
+        path.join(projectRoot, 'package.json'),
+        JSON.stringify({ name: 'rclnodejs', version: '2.1.0' })
+      );
+      fs.writeFileSync(
+        path.join(projectRoot, 'types', 'interfaces.d.ts'),
+        "    'custom_msgs/msg/Envelope': custom_msgs.msg.Envelope,\n" +
+          "    'custom_msgs/srv/Lookup': custom_msgs.srv.LookupConstructor,\n" +
+          "    'custom_msgs/action/Move': custom_msgs.action.MoveConstructor,\n"
+      );
+      options = {
+        cwd: tmpRoot,
+        runSubprocess: async (command, argv, { stdout }) => {
+          assert.equal(command, 'ros2');
+          assert.deepEqual(argv, args);
+          stdout.write('std_msgs/Header header\n  string frame_id\n');
+          return { status: 0 };
+        },
+      };
+    });
+
+    it('does not fall back to the CLI installation outside a project', async function () {
+      const result = await run(args, { cwd: path.dirname(tmpRoot) });
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.match(result.stderr, /npm install rclnodejs/);
+      assert.equal(result.stdout, '');
+    });
+
+    it('rejects an incompatible project before invoking ROS', async function () {
+      fs.writeFileSync(
+        path.join(projectRoot, 'package.json'),
+        JSON.stringify({ name: 'rclnodejs', version: '0.21.4' })
+      );
+      const result = await run(args, options);
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.match(result.stderr, /Incompatible package.*0\.21\.4/);
+      assert.equal(result.stdout, '');
+    });
+
+    it('keeps the ROS definition visible when project bindings are missing', async function () {
+      fs.writeFileSync(
+        path.join(projectRoot, 'types', 'interfaces.d.ts'),
+        "    'custom_msgs/msg/EnvelopeExtra': custom_msgs.msg.EnvelopeExtra,\n"
+      );
+      assert.throws(() => validateInterface(type, projectRoot), {
+        code: 'INCOMPLETE_INTERFACE_BINDINGS',
+        details: {
+          modulePath: path.join(
+            projectRoot,
+            'generated',
+            'custom_msgs',
+            'custom_msgs__msg__Envelope.js'
+          ),
+          declarations: path.join(projectRoot, 'types', 'interfaces.d.ts'),
+          hasJavaScript: false,
+          declared: false,
+          missing: ['Envelope'],
+          mismatches: [],
+        },
+      });
+      const result = await run(args, options);
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.match(result.stdout, /std_msgs\/Header header\n  string frame_id/);
+      assert.match(result.stdout, /rclnodejs 2\.1\.0/);
+      assert.ok(result.stdout.includes(fs.realpathSync(projectRoot)));
+      assert.match(result.stdout, /JavaScript: .*Envelope\.js .*missing/);
+      assert.match(result.stdout, /TypeScript: .*interfaces\.d\.ts .*missing/);
+      assert.match(result.stdout, /Schema: missing/);
+      assert.match(result.stderr, /npx generate-ros-messages/);
+      assert.equal(fs.existsSync(path.join(projectRoot, 'generated')), false);
+    });
+
+    it('checks transitive message dependencies through array fields', async function () {
+      writeSchema(type, [
+        { type: { pkgName: 'std_msgs', type: 'Header', isArray: true } },
+      ]);
+      writeSchema('std_msgs/msg/Header', [
+        {
+          name: 'start',
+          type: { pkgName: 'builtin_interfaces', type: 'Time' },
+        },
+        { name: 'end', type: { pkgName: 'builtin_interfaces', type: 'Time' } },
+      ]);
+      const result = await run(args, options);
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.match(
+        result.stdout,
+        /Schema: missing \(builtin_interfaces\/msg\/Time\)/
+      );
+      assert.match(result.stderr, /generate-ros-messages/);
+
+      writeSchema('builtin_interfaces/msg/Time', [
+        { type: { isPrimitiveType: true, type: 'int32' } },
+      ]);
+      const complete = await run(args, options);
+      assert.equal(complete.code, EXIT_CODES.OK, complete.stderr);
+      assert.match(complete.stdout, /Schema: available/);
+    });
+
+    it('checks nested fields in custom messages named like primitive wrappers', async function () {
+      const target = 'custom_msgs/msg/Int32';
+      fs.writeFileSync(
+        path.join(projectRoot, 'types', 'interfaces.d.ts'),
+        "    'custom_msgs/msg/Int32': custom_msgs.msg.Int32,\n"
+      );
+      writeSchema(target, [
+        { name: 'header', type: { pkgName: 'std_msgs', type: 'Header' } },
+      ]);
+
+      const missing = await inspect(target);
+      assert.equal(missing.code, EXIT_CODES.ERROR);
+      assert.match(missing.stdout, /Schema: missing \(std_msgs\/msg\/Header\)/);
+
+      writeSchema('std_msgs/msg/Header');
+      const complete = await inspect(target);
+      assert.equal(complete.code, EXIT_CODES.OK, complete.stderr);
+    });
+
+    it('rejects a schema for another message or package', async function () {
+      for (const identity of [
+        'custom_msgs/msg/Other',
+        'other_msgs/msg/Envelope',
+      ]) {
+        writeSchema(type, [], identity);
+        const result = await run(args, options);
+        assert.equal(result.code, EXIT_CODES.ERROR, identity);
+        assert.match(result.stdout, /Schema: mismatch/);
+        assert.ok(result.stdout.includes(identity));
+        assert.match(result.stderr, /generate-ros-messages/);
+      }
+    });
+
+    it('resolves primitive wrappers from field types without parsing imports', async function () {
+      writeSchema(type, [
+        { type: { isPrimitiveType: true, type: 'string' } },
+        { type: { isPrimitiveType: true, type: 'uint8', isArray: true } },
+        { type: { isPrimitiveType: true, type: 'int32' } },
+      ]);
+      const result = await run(args, options);
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.match(
+        result.stdout,
+        /Schema: missing \(std_msgs\/msg\/String, std_msgs\/msg\/UInt8\)/
+      );
+    });
+
+    it('identifies missing service schemas without executing project code', async function () {
+      writeEntry('custom_msgs/srv/Lookup', 'srv');
+      writeSchema('custom_msgs/srv/Lookup_Request');
+      const result = await inspect('custom_msgs/srv/Lookup');
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.match(result.stdout, /Schema: missing \(Response\)/);
+      assert.match(result.stderr, /generate-ros-messages/);
+    });
+
+    it('rejects swapped service and action entries even with matching parts', async function () {
+      const service = 'custom_msgs/srv/Lookup';
+      const action = 'custom_msgs/action/Move';
+      for (const part of ['Request', 'Response'])
+        writeSchema(`${service}_${part}`);
+      for (const part of ['Goal', 'Result', 'Feedback'])
+        writeSchema(`${action}_${part}`);
+      for (const [target, identity] of [
+        [service, 'custom_msgs/srv/Other'],
+        [service, 'custom_msgs/action/Lookup'],
+        [action, 'other_msgs/action/Move'],
+      ]) {
+        writeEntry(target, target.split('/')[1], identity);
+        const result = await inspect(target);
+        assert.equal(result.code, EXIT_CODES.ERROR, target);
+        assert.ok(
+          result.stdout.includes(
+            `Schema: mismatch (expected ${target}, found ${identity})`
+          )
+        );
+      }
+    });
+
+    it('checks action helpers, their service parts and shared action messages', async function () {
+      const action = 'custom_msgs/action/Move';
+      writeEntry(action, 'action');
+      for (const part of ['Goal', 'Result', 'Feedback'])
+        writeSchema(`${action}_${part}`);
+      writeSchema(`${action}_FeedbackMessage`, [
+        { type: { pkgName: 'custom_msgs', type: 'Move_Feedback' } },
+      ]);
+      for (const service of [
+        `${action}_SendGoal`,
+        `${action}_GetResult`,
+        'action_msgs/srv/CancelGoal',
+      ]) {
+        writeEntry(service, 'srv');
+        writeSchema(`${service}_Request`);
+        writeSchema(`${service}_Response`);
+      }
+      writeSchema('action_msgs/msg/GoalStatusArray');
+      const complete = await inspect(action);
+      assert.equal(complete.code, EXIT_CODES.OK, complete.stdout);
+
+      for (const dependency of [
+        `${action}_SendGoal`,
+        `${action}_GetResult_Response`,
+        `${action}_FeedbackMessage`,
+        'action_msgs/srv/CancelGoal',
+        'action_msgs/msg/GoalStatusArray',
+      ]) {
+        const file = bindingFile(dependency);
+        fs.renameSync(file, `${file}.bak`);
+        const result = await inspect(action);
+        fs.renameSync(`${file}.bak`, file);
+        assert.equal(result.code, EXIT_CODES.ERROR, dependency);
+        assert.match(result.stdout, /Schema: missing/);
+        assert.ok(result.stdout.includes(dependency), result.stdout);
+      }
+    });
+
+    it('reports ROS failures separately from missing generation', async function () {
+      const result = await run(args, {
+        cwd: tmpRoot,
+        runSubprocess: async () => ({ error: new Error('spawn ros2 ENOENT') }),
+      });
+      assert.equal(result.code, EXIT_CODES.ERROR);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /Source your ROS 2 environment/);
+      assert.doesNotMatch(result.stderr, /generate-ros-messages/);
+    });
   });
 
   it('scaffolds a JavaScript ROS 2 package', async function () {

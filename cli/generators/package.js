@@ -19,11 +19,15 @@
 // interpolation), then overlays rendered template files without running
 // `npm install` automatically.
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CliError, EXIT_CODES, loadCliPackageInfo } from '../common.js';
+import {
+  CliError,
+  EXIT_CODES,
+  loadCliPackageInfo,
+  spawnSubprocess,
+} from '../common.js';
 
 const DEFAULT_DESCRIPTION = 'TODO: Package description';
 const TEMPLATES_ROOT = fileURLToPath(new URL('../templates', import.meta.url));
@@ -231,63 +235,6 @@ function collectTemplateFiles(dir, rootDir = dir) {
     }
   }
   return files;
-}
-
-/**
- * Spawn a child process using an argument array, streaming stdout/stderr and
- * forwarding termination signals cleanly.
- *
- * @param {string} command
- * @param {string[]} args
- * @param {object} options
- * @param {string} options.cwd
- * @param {NodeJS.ProcessEnv} options.env
- * @param {{ write: (s: string) => void }} options.stdout
- * @param {{ write: (s: string) => void }} options.stderr
- * @returns {Promise<{ status: number|null, signal: NodeJS.Signals|null, error: Error|null }>}
- */
-function spawnSubprocess(command, args, { cwd, env, stdout, stderr }) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      process.off('SIGINT', onSigint);
-      process.off('SIGTERM', onSigterm);
-      resolve(result);
-    };
-
-    const child = spawn(command, args, {
-      cwd,
-      env,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    const onSigint = () => {
-      if (!child.killed) child.kill('SIGINT');
-    };
-    const onSigterm = () => {
-      if (!child.killed) child.kill('SIGTERM');
-    };
-    process.on('SIGINT', onSigint);
-    process.on('SIGTERM', onSigterm);
-
-    if (child.stdout) {
-      child.stdout.on('data', (chunk) => stdout.write(chunk.toString()));
-    }
-    if (child.stderr) {
-      child.stderr.on('data', (chunk) => stderr.write(chunk.toString()));
-    }
-
-    child.on('error', (error) => {
-      finish({ status: null, signal: null, error });
-    });
-
-    child.on('close', (status, signal) => {
-      finish({ status, signal, error: null });
-    });
-  });
 }
 
 /**
