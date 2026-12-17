@@ -46,11 +46,18 @@ try {
     label: 'custom interface',
     serial: 9007199254740993n,
     items: [{ value: 42 }],
+    counts: [{ data: 42 }, { data: 0 }],
+    limits: [{ data: -5 }, { data: 10 }],
+    samples: [42, 0],
   });
   assert.equal(custom.header.frame_id, 'packed_frame');
   assert.equal(custom.label, 'custom interface');
   assert.equal(custom.serial, 9007199254740993n);
-  assert.deepEqual(custom.toPlainObject().items, [{ value: 42 }]);
+  const plain = custom.toPlainObject();
+  assert.deepEqual(plain.items, [{ value: 42 }]);
+  assert.deepEqual(plain.counts, [{ data: 42 }, { data: 0 }]);
+  assert.deepEqual(plain.limits, [{ data: -5 }, { data: 10 }]);
+  assert.deepEqual(plain.samples, new Int32Array([42, 0]));
   const CustomString = rcl.require('tsdown_test_msgs/msg/String');
   assert.equal(CustomString.isPrimitive(), false);
   const text = new CustomString({
