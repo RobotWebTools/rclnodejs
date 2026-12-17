@@ -865,6 +865,7 @@ ${
 class ${arrayWrapper} {
   constructor(size = 0) {
     this._resize(size);
+${primitiveArray ? '' : '    return new Proxy(this, translator.messageArrayHandler);'}
   }
 
   toRawROS() {

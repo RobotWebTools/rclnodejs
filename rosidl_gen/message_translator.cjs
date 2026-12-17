@@ -18,6 +18,37 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
+function isIndex(key) {
+  return typeof key === 'string' && /^(?:0|-?[1-9]\d*)$/.test(key);
+}
+
+const messageArrayHandler = {
+  get(array, key, receiver) {
+    if (key === 'length') return array.size;
+    if (isIndex(key)) return array.data[key];
+    return Reflect.get(array, key, receiver);
+  },
+
+  set(array, key, value, receiver) {
+    if (key === 'length')
+      throw new TypeError('Message array length is read-only');
+    if (!isIndex(key)) return Reflect.set(array, key, value, receiver);
+    const index = Number(key);
+    if (index < 0 || index >= array.size) {
+      throw new RangeError(`Message array index ${key} is out of bounds`);
+    }
+    const Element = array.classType.elementType;
+    if (
+      value == null ||
+      (!Element.isPrimitive() && typeof value !== 'object')
+    ) {
+      throw new TypeError(`Expected a message at index ${key}`);
+    }
+    array.data[index] = new Element(value);
+    return true;
+  },
+};
+
 function copyMsgObject(msg, obj) {
   if (typeof obj === 'object') {
     for (let i in obj) {
@@ -126,6 +157,7 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
+  messageArrayHandler,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,
