@@ -45,10 +45,23 @@ try {
     header: { frame_id: 'packed_frame' },
     label: 'custom interface',
     serial: 9007199254740993n,
+    items: [{ value: 42 }],
   });
   assert.equal(custom.header.frame_id, 'packed_frame');
   assert.equal(custom.label, 'custom interface');
   assert.equal(custom.serial, 9007199254740993n);
+  assert.deepEqual(custom.toPlainObject().items, [{ value: 42 }]);
+  const CustomString = rcl.require('tsdown_test_msgs/msg/String');
+  assert.equal(CustomString.isPrimitive(), false);
+  const text = new CustomString({
+    header: { frame_id: 'map' },
+    label: 'test',
+    text: { data: 'nested' },
+  });
+  assert.equal(text.header.frame_id, 'map');
+  assert.equal(text.label, 'test');
+  assert.ok(text.text instanceof rcl.require('example_interfaces/msg/String'));
+  assert.equal(text.text.data, 'nested');
   const Fibonacci = rcl.require('example_interfaces/action/Fibonacci');
   const scope = `/package_${process.pid}`;
   const node = rcl.createNode(`package_${format}_${process.pid}`);
