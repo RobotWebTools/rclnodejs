@@ -18,37 +18,6 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
-function isIndex(key) {
-  return typeof key === 'string' && /^(?:0|-?[1-9]\d*)$/.test(key);
-}
-
-const messageArrayHandler = {
-  get(array, key, receiver) {
-    if (key === 'length') return array.size;
-    if (isIndex(key)) return array.data[key];
-    return Reflect.get(array, key, receiver);
-  },
-
-  set(array, key, value, receiver) {
-    if (key === 'length')
-      throw new TypeError('Message array length is read-only');
-    if (!isIndex(key)) return Reflect.set(array, key, value, receiver);
-    const index = Number(key);
-    if (index < 0 || index >= array.size) {
-      throw new RangeError(`Message array index ${key} is out of bounds`);
-    }
-    const Element = array.classType.elementType;
-    if (
-      value == null ||
-      (!Element.isPrimitive() && typeof value !== 'object')
-    ) {
-      throw new TypeError(`Expected a message at index ${key}`);
-    }
-    array.data[index] = new Element(value);
-    return true;
-  },
-};
-
 function copyMsgObject(msg, obj) {
   if (typeof obj === 'object') {
     for (let i in obj) {
@@ -58,26 +27,11 @@ function copyMsgObject(msg, obj) {
           type === 'string' ||
           type === 'number' ||
           type === 'boolean' ||
-          type === 'bigint'
+          type === 'bigint' ||
+          Array.isArray(obj[i]) ||
+          isTypedArray(obj[i])
         ) {
-          // A primitive-type value
           msg[i] = obj[i];
-        } else if (Array.isArray(obj[i]) || isTypedArray(obj[i])) {
-          // It's an array
-          if (typeof obj[i][0] === 'object') {
-            // It's an array of objects: converting to ROS message objects
-            // 1. Extract the element-type first
-            // 2. Build the array by translate every elements
-            let msgArray = [];
-            obj[i].forEach((o) => {
-              msgArray.push(toROSMessage(msg[i].classType.elementType, o));
-            });
-            // 3. Assign
-            msg[i] = msgArray;
-          } else {
-            // It's an array of primitive-type elements or an empty array
-            msg[i] = obj[i];
-          }
         } else {
           // Proceed further of this object
           copyMsgObject(msg[i], obj[i]);
@@ -157,7 +111,6 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
-  messageArrayHandler,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,

@@ -27,93 +27,21 @@ const {
  * This replaces the doT template engine with pure JavaScript
  */
 
-// Helper functions (same as in message.dot template)
-function getTypedArrayName(type) {
-  const t = type.type.toLowerCase();
-  let typedArrayName = null;
-
-  switch (t) {
-    case 'byte':
-    case 'octet':
-    case 'uint8':
-      typedArrayName = 'Uint8Array';
-      break;
-    case 'char':
-    case 'int8':
-      typedArrayName = 'Int8Array';
-      break;
-    case 'int16':
-    case 'short':
-      typedArrayName = 'Int16Array';
-      break;
-    case 'uint16':
-    case 'unsigned short':
-      typedArrayName = 'Uint16Array';
-      break;
-    case 'int32':
-    case 'long':
-      typedArrayName = 'Int32Array';
-      break;
-    case 'uint32':
-    case 'unsigned long':
-      typedArrayName = 'Uint32Array';
-      break;
-    case 'float':
-    case 'float32':
-      typedArrayName = 'Float32Array';
-      break;
-    case 'double':
-    case 'float64':
-      typedArrayName = 'Float64Array';
-      break;
-    default:
-      typedArrayName = '';
-  }
-  return typedArrayName;
-}
-
-function getTypedArrayElementName(type) {
-  const t = type.type.toLowerCase();
-  if (t === 'int8') {
-    return 'int8';
-  } else if (t === 'uint8') {
-    return 'uint8';
-  } else if (t === 'int16') {
-    return 'int16';
-  } else if (t === 'uint16') {
-    return 'uint16';
-  } else if (t === 'int32') {
-    return 'int32';
-  } else if (t === 'uint32') {
-    return 'uint32';
-  } else if (t === 'float64') {
-    return 'double';
-  } else if (t === 'float32') {
-    return 'float';
-  } else if (t === 'char') {
-    return 'int8';
-  } else if (t === 'byte') {
-    return 'uint8';
-  } else {
-    return '';
-  }
-}
-
-const typedArrayType = [
-  'int8',
-  'uint8',
-  'int16',
-  'uint16',
-  'int32',
-  'uint32',
-  'float64',
-  'float32',
-  'char',
-  'byte',
-];
+const typedArrayTypes = new Map([
+  ['int8', { name: 'Int8Array', element: 'int8' }],
+  ['uint8', { name: 'Uint8Array', element: 'uint8' }],
+  ['int16', { name: 'Int16Array', element: 'int16' }],
+  ['uint16', { name: 'Uint16Array', element: 'uint16' }],
+  ['int32', { name: 'Int32Array', element: 'int32' }],
+  ['uint32', { name: 'Uint32Array', element: 'uint32' }],
+  ['float32', { name: 'Float32Array', element: 'float' }],
+  ['float64', { name: 'Float64Array', element: 'double' }],
+  ['char', { name: 'Int8Array', element: 'int8' }],
+  ['byte', { name: 'Uint8Array', element: 'uint8' }],
+]);
 
 function isTypedArrayType(type) {
-  return typedArrayType.includes(type.type.toLowerCase());
+  return typedArrayTypes.has(type.type);
 }
 
 function isBigInt(type) {
@@ -201,10 +129,9 @@ function generateMessage(data) {
     });
   }
 
-  // Check if will use TypedArray
-  const willUseTypedArray = primitiveWrapper && isTypedArrayType(spec.baseType);
-  const currentTypedArray = getTypedArrayName(spec.baseType);
-  const currentTypedArrayElementType = getTypedArrayElementName(spec.baseType);
+  const typedArray = primitiveWrapper
+    ? typedArrayTypes.get(spec.msgName.toLowerCase())
+    : undefined;
 
   // ROS 2 Rolling (ros2/rosidl#941) added is_rosidl_buffer / owns_rosidl_buffer
   // to every primitive sequence struct. Lyrical inherits the same ABI change.
@@ -223,7 +150,7 @@ function generateMessage(data) {
 
 'use strict';
 
-${willUseTypedArray ? "const rclnodejs = require('../../lib/native_loader.js').default;" : ''}
+${typedArray ? "const rclnodejs = require('../../lib/native_loader.js').default;" : ''}
 const ref = require('../../third_party/ref-napi');
 const StructType = require('../../third_party/ref-struct-di')(ref);
 const ArrayType = require('../../third_party/ref-array-di')(ref);
@@ -284,31 +211,12 @@ ${isDebug ? `/*\n * The following is the original spec object coming from parser
     this._initialize();
     this._setDefaults();
 
-${
-  spec.fields
-    .map(
-      (field) => `    if (typeof other === 'object' && other._refObject) {
-      this._refObject = new ${refObjectType}(other._refObject.toObject());
-${
-  field.type.isArray
-    ? `      this._wrapperFields.${field.name} = new ${getArrayType(field.type)}();
-      this._wrapperFields.${field.name}.copy(other._wrapperFields.${field.name});
-${field.type.isPrimitiveType && !isTypedArrayType(field.type) ? `      this.${field.name} = other.${field.name};` : ''}`
-    : !field.type.isPrimitiveType ||
-        (field.type.type === 'string' && !stringWrapper)
-      ? `      this._wrapperFields.${field.name} =  new ${getWrapperNameByType(field.type)}(other._wrapperFields.${field.name});`
-      : ''
-}`
-    )
-    .filter((line) => line.trim())
-    .join('\n')[0] || ''
-}    if (typeof other === 'object' && other._refObject) {
+    if (typeof other === 'object' && other._refObject) {
       this._refObject = new ${refObjectType}(other._refObject.toObject());
 ${spec.fields
   .map((field) => {
     if (field.type.isArray) {
-      return `      this._wrapperFields.${field.name} = new ${getArrayType(field.type)}();
-      this._wrapperFields.${field.name}.copy(other._wrapperFields.${field.name});
+      return `      this._wrapperFields.${field.name}.copy(other._wrapperFields.${field.name});
 ${field.type.isPrimitiveType && !isTypedArrayType(field.type) ? `      this.${field.name} = other.${field.name};` : ''}`;
     } else if (
       !field.type.isPrimitiveType ||
@@ -354,7 +262,7 @@ ${spec.fields
       isTypedArrayType(field.type) &&
       field.default_value
     ) {
-      return `    this._wrapperFields.${field.name}.fill(${getTypedArrayName(field.type)}.from(${JSON.stringify(field.default_value)}));`;
+      return `    this._wrapperFields.${field.name}.fill(${typedArrayTypes.get(field.type.type).name}.from(${JSON.stringify(field.default_value)}));`;
     }
     return '';
   })
@@ -656,7 +564,7 @@ ${spec.fields
           isTypedArrayType(field.type)
         ) {
           return `    if (own) {
-      this._wrapperFields.${field.name}.fill(${getTypedArrayName(field.type)}.from([]));
+      this._wrapperFields.${field.name}.fill(${typedArrayTypes.get(field.type.type).name}.from([]));
     }
     this._wrapperFields.${field.name}.freeze(own);
     this._refObject.${field.name} = this._wrapperFields.${field.name}.refObject;`;
@@ -800,17 +708,13 @@ ${generateSetter(field)}
 `;
     }
 
-    if (
-      field.type.isArray &&
-      field.type.isPrimitiveType &&
-      isTypedArrayType(field.type)
-    ) {
-      result += `    this._wrapperFields['${field.name}'].fill(value);`;
-    } else if (field.type.isArray && field.type.isPrimitiveType) {
-      result += `    this._${field.name}Array = value;`;
-    } else if (field.type.isArray && !field.type.isPrimitiveType) {
-      result += `    this._wrapperFields.${field.name}.fill(value);`;
-    } else if (!field.type.isPrimitiveType && !field.type.isArray) {
+    if (field.type.isArray) {
+      if (field.type.isPrimitiveType && !isTypedArrayType(field.type)) {
+        result += `    this._${field.name}Array = value;`;
+      } else {
+        result += `    this._wrapperFields.${field.name}.fill(value);`;
+      }
+    } else if (!field.type.isPrimitiveType) {
       result += `    if (value instanceof ${getWrapperNameByType(field.type)}) {
       this._wrapperFields.${field.name}.copy(value);
     } else {
@@ -845,11 +749,11 @@ ${generateSetter(field)}
     refObjectArrayType,
     primitiveArray
   ) {
-    const useTypedArray = primitiveArray && willUseTypedArray;
+    const useTypedArray = primitiveArray && Boolean(typedArray);
     return `const ${refObjectArrayType} = StructType({
 ${
   useTypedArray
-    ? `  data: ref.refType(ref.types.${currentTypedArrayElementType}),`
+    ? `  data: ref.refType(ref.types.${typedArray.element}),`
     : `  data: ${refArrayType},`
 }
   size: ref.types.size_t,
@@ -865,7 +769,6 @@ ${
 class ${arrayWrapper} {
   constructor(size = 0) {
     this._resize(size);
-${primitiveArray ? '' : '    return new Proxy(this, translator.messageArrayHandler);'}
   }
 
   toRawROS() {
@@ -876,7 +779,7 @@ ${primitiveArray ? '' : '    return new Proxy(this, translator.messageArrayHandl
 ${
   useTypedArray
     ? `    if (Array.isArray(values)) {
-      this._wrappers = new ${currentTypedArray}(values);
+      this._wrappers = new ${typedArray.name}(values);
     } else {
       this._wrappers = values;
     }`
@@ -888,8 +791,7 @@ ${
       wrapper.data = values[i];
       this._wrappers[i] = wrapper;
     }`
-      : `    const length = values.length;
-    this._resize(length);
+      : `    this._resize(values.length);
     values.forEach((value, index) => {
       if (value instanceof ${objectWrapper}) {
         this._wrappers[index].copy(value);
@@ -971,7 +873,7 @@ ${
 
 ${
   useTypedArray
-    ? `    this._wrappers = new ${currentTypedArray}(size);`
+    ? `    this._wrappers = new ${typedArray.name}(size);`
     : `    this._wrappers = new Array();
     for (let i = 0; i < size; i++) {
       this._wrappers.push(new ${objectWrapper}());
@@ -984,11 +886,11 @@ ${
 
 ${
   useTypedArray
-    ? `    const byteLen = refObject.size * ref.types.${currentTypedArrayElementType}.size;
+    ? `    const byteLen = refObject.size * ref.types.${typedArray.element}.size;
     const arrayBuffer = refObject.data.length !== 0 ?
         rclnodejs.createArrayBufferFromAddress(refObject.data.hexAddress(), byteLen) :
         Buffer.alloc(0);
-    this._wrappers = new ${currentTypedArray}(arrayBuffer);`
+    this._wrappers = new ${typedArray.name}(arrayBuffer);`
     : `    let refObjectArray = this._refObject.data;
     refObjectArray.length = this._refObject.size;
     this._resize(this._refObject.size);

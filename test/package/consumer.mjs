@@ -59,18 +59,18 @@ try {
   assert.deepEqual(plain.limits, [{ data: -5 }, { data: 10 }]);
   assert.deepEqual(plain.samples, new Int32Array([42, 0]));
 
-  custom.counts[0] = 99;
-  custom.limits[1] = { data: 12 };
+  custom.counts.data[0].data = 99;
+  custom.limits = [{ data: -5 }, { data: 12 }];
+  custom.samples[0] = 77;
   custom.serialize();
   assert.equal(custom.refObject.counts.data[0].data, 99);
   assert.equal(custom.refObject.limits[1].data, 12);
-  assert.equal(custom.counts.length, 2);
-  assert.equal(custom.counts[0].data, 99);
-  custom.items[0] = { value: 23 };
-  assert.throws(() => (custom.items[0] = 99), TypeError);
-  assert.deepEqual(custom.toPlainObject().items, [{ value: 23 }]);
-  assert.throws(() => (custom.counts[2] = 1), RangeError);
-  assert.throws(() => (custom.limits[2] = 1), RangeError);
+  assert.equal(custom.samples[0], 77);
+  assert.throws(() => (custom.limits = [{ data: 1 }]), RangeError);
+  assert.throws(
+    () => (custom.bounded = Array(6).fill({ data: 1 })),
+    RangeError
+  );
 
   const CustomString = rcl.require('tsdown_test_msgs/msg/String');
   assert.equal(CustomString.isPrimitive(), false);

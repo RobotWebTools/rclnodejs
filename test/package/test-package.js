@@ -135,7 +135,8 @@ describe('Installed package compatibility', function () {
     fs.writeFileSync(
       path.join(messages, 'Envelope.msg'),
       'std_msgs/Header header\nstring label\nint64 serial\nInt32[] items\n' +
-        'std_msgs/Int32[] counts\nInt16[2] limits\nint32[] samples\n'
+        'std_msgs/Int32[] counts\nInt16[2] limits\nint32[] samples\n' +
+        'std_msgs/Int32[<=5] bounded\n'
     );
     fs.writeFileSync(path.join(messages, 'Int16.msg'), 'int16 data\n');
     fs.writeFileSync(path.join(messages, 'Int32.msg'), 'int32 value\n');
