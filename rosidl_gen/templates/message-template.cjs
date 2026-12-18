@@ -276,7 +276,11 @@ ${spec.fields
 ${spec.fields
   .map((field) => {
     if (field.type.isArray) {
-      let result = `    this._wrapperFields.${field.name} = new ${getArrayType(field.type)}();`;
+      const size =
+        !field.type.isPrimitiveType && field.type.isFixedSizeArray
+          ? field.type.arraySize
+          : '';
+      let result = `    this._wrapperFields.${field.name} = new ${getArrayType(field.type)}(${size});`;
       if (field.type.type === 'string' && field.type.isFixedSizeArray) {
         result += `\n    for (let i = 0; i < ${field.type.arraySize}; i++) {
       primitiveTypes.initString(this._refObject.${field.name}[i]);
@@ -779,6 +783,9 @@ class ${arrayWrapper} {
 ${
   useTypedArray
     ? `    if (Array.isArray(values)) {
+      if (values.some((value) => typeof value === 'object')) {
+        throw new TypeError('Expected an array of primitive values');
+      }
       this._wrappers = new ${typedArray.name}(values);
     } else {
       this._wrappers = values;

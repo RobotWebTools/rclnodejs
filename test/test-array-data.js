@@ -30,6 +30,22 @@ describe('rclnodejs message communication', function () {
     rclnodejs.shutdown();
   });
 
+  it('rejects message objects in primitive numeric arrays', function () {
+    const Int32MultiArray = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    assert.throws(
+      () => new Int32MultiArray({ data: [{ data: 42 }] }),
+      TypeError
+    );
+
+    const data = new Int32Array([42, 0]);
+    const message = new Int32MultiArray({ data });
+    assert.throws(() => (message.data = [1, { data: 2 }]), TypeError);
+    assert.strictEqual(message.data, data);
+
+    message.data = ['42', false];
+    assert.deepStrictEqual(message.data, new Int32Array([42, 0]));
+  });
+
   const layout = {
     dim: [
       { label: 'height', size: 10, stride: 600 },

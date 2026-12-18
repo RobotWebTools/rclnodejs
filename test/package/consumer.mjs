@@ -41,6 +41,12 @@ try {
   assert.equal(new Message({ data: 'packed' }).data, 'packed');
   await rcl.regenerateAll();
   const Custom = rcl.require('tsdown_test_msgs/msg/Envelope');
+  const defaults = new Custom().toPlainObject();
+  assert.deepEqual(defaults.limits, [{ data: 0 }, { data: 0 }]);
+  assert.deepEqual(defaults.counts, []);
+  assert.deepEqual(defaults.bounded, []);
+  assert.deepEqual(new Custom(defaults).toPlainObject(), defaults);
+
   const custom = new Custom({
     header: { frame_id: 'packed_frame' },
     label: 'custom interface',
