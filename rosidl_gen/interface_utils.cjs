@@ -16,24 +16,6 @@
 
 const path = require('node:path');
 
-const primitiveWrapperNames = new Map([
-  ['bool', 'Bool'],
-  ['int8', 'Int8'],
-  ['uint8', 'UInt8'],
-  ['int16', 'Int16'],
-  ['uint16', 'UInt16'],
-  ['int32', 'Int32'],
-  ['uint32', 'UInt32'],
-  ['int64', 'Int64'],
-  ['uint64', 'UInt64'],
-  ['float64', 'Float64'],
-  ['float32', 'Float32'],
-  ['char', 'Char'],
-  ['byte', 'Byte'],
-  ['string', 'String'],
-  ['wstring', 'String'],
-]);
-
 const interfaceParts = {
   srv: ['Request', 'Response'],
   action: ['Goal', 'Result', 'Feedback'],
@@ -67,61 +49,10 @@ function getInterfaceFilePath(
   return path.join(generatedRoot, pkgName, file);
 }
 
-function isPrimitiveWrapper(spec) {
-  const [field] = spec.fields;
-  return (
-    spec.fields.length === 1 &&
-    field?.name === 'data' &&
-    field.type?.isPrimitiveType === true &&
-    !field.type.isArray &&
-    (getMessageName(field.type) === spec.msgName ||
-      (spec.msgName === 'Char' && field.type.type === 'uint8'))
-  );
-}
-
-function getMessageName(type) {
-  return type?.isPrimitiveType
-    ? primitiveWrapperNames.get(type.type) || ''
-    : type?.type;
-}
-
-function getFieldDependency(type, messageInfo) {
-  const name = getMessageName(type);
-  if (type?.isPrimitiveType) return `std_msgs/msg/${name}`;
-
-  let kind = 'msg';
-  if (
-    messageInfo?.subFolder === 'action' &&
-    messageInfo.pkgName === type?.pkgName &&
-    /_(Goal|Result|Feedback)$/.test(name)
-  ) {
-    kind = 'action';
-  } else if (messageInfo?.isServiceEvent && name !== 'ServiceEventInfo') {
-    kind = messageInfo.subFolder;
-  }
-  return `${type?.pkgName}/${kind}/${name}`;
-}
-
-function getMessageDependencies(spec, messageInfo) {
-  const dependencies = new Set();
-  if (isPrimitiveWrapper(spec)) return dependencies;
-
-  for (const field of spec.fields) {
-    const type = field?.type;
-    if (!type?.isPrimitiveType || type.isArray || type.type === 'string') {
-      dependencies.add(getFieldDependency(type, messageInfo));
-    }
-  }
-  return dependencies;
-}
-
 module.exports = {
   interfaceParts,
   getActionDependencies,
   getInterfaceIdentifier,
   getInterfaceFileName,
   getInterfaceFilePath,
-  getFieldDependency,
-  getMessageDependencies,
-  isPrimitiveWrapper,
 };
