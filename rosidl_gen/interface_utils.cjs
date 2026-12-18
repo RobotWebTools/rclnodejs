@@ -16,7 +16,7 @@
 
 const path = require('node:path');
 
-const primitiveNames = new Map([
+const primitiveWrapperNames = new Map([
   ['bool', 'Bool'],
   ['int8', 'Int8'],
   ['uint8', 'UInt8'],
@@ -34,12 +34,12 @@ const primitiveNames = new Map([
   ['wstring', 'String'],
 ]);
 
-const entryParts = {
+const interfaceParts = {
   srv: ['Request', 'Response'],
   action: ['Goal', 'Result', 'Feedback'],
 };
 
-function getActionHelpers(type) {
+function getActionDependencies(type) {
   return {
     SendGoalService: { type: `${type}_SendGoal`, kind: 'srv' },
     GetResultService: { type: `${type}_GetResult`, kind: 'srv' },
@@ -49,12 +49,12 @@ function getActionHelpers(type) {
   };
 }
 
-function getInterfaceClassName({ pkgName, subFolder, interfaceName }) {
+function getInterfaceIdentifier({ pkgName, subFolder, interfaceName }) {
   return `${pkgName}__${subFolder}__${interfaceName}`;
 }
 
 function getInterfaceFileName(info) {
-  return `${getInterfaceClassName(info)}.js`;
+  return `${getInterfaceIdentifier(info)}.js`;
 }
 
 function getInterfaceFilePath(
@@ -81,11 +81,11 @@ function isPrimitiveWrapper(spec) {
 
 function getMessageName(type) {
   return type?.isPrimitiveType
-    ? primitiveNames.get(type.type) || ''
+    ? primitiveWrapperNames.get(type.type) || ''
     : type?.type;
 }
 
-function getMessageDependency(type, messageInfo) {
+function getFieldDependency(type, messageInfo) {
   const name = getMessageName(type);
   if (type?.isPrimitiveType) return `std_msgs/msg/${name}`;
 
@@ -109,19 +109,19 @@ function getMessageDependencies(spec, messageInfo) {
   for (const field of spec.fields) {
     const type = field?.type;
     if (!type?.isPrimitiveType || type.isArray || type.type === 'string') {
-      dependencies.add(getMessageDependency(type, messageInfo));
+      dependencies.add(getFieldDependency(type, messageInfo));
     }
   }
   return dependencies;
 }
 
 module.exports = {
-  entryParts,
-  getActionHelpers,
-  getInterfaceClassName,
+  interfaceParts,
+  getActionDependencies,
+  getInterfaceIdentifier,
   getInterfaceFileName,
   getInterfaceFilePath,
-  getMessageDependency,
+  getFieldDependency,
   getMessageDependencies,
   isPrimitiveWrapper,
 };

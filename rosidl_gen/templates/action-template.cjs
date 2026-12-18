@@ -13,19 +13,19 @@
 // limitations under the License.
 
 const {
-  entryParts,
-  getActionHelpers,
-  getInterfaceClassName,
+  interfaceParts,
+  getActionDependencies,
+  getInterfaceIdentifier,
   getInterfaceFileName,
 } = require('../interface_utils.cjs');
 
 function generateAction(data) {
   const actionInfo = data.actionInfo;
-  const className = getInterfaceClassName(actionInfo);
-  const helpers = getActionHelpers(
+  const className = getInterfaceIdentifier(actionInfo);
+  const dependencies = getActionDependencies(
     `${actionInfo.pkgName}/${actionInfo.subFolder}/${actionInfo.interfaceName}`
   );
-  const getters = Object.entries(helpers).map(([property, { type }]) => {
+  const getters = Object.entries(dependencies).map(([property, { type }]) => {
     const [pkgName, subFolder, interfaceName] = type.split('/');
     const file = getInterfaceFileName({ pkgName, subFolder, interfaceName });
     const dir = pkgName === actionInfo.pkgName ? '.' : `../${pkgName}`;
@@ -42,7 +42,7 @@ function generateAction(data) {
 'use strict';
 
 class ${className} {
-${entryParts.action
+${interfaceParts.action
   .map(
     (part) => `  static get ${part}() {
     return require('./${className}_${part}.js');

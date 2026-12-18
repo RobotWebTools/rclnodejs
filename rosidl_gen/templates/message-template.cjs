@@ -15,9 +15,9 @@
 'use strict';
 
 const {
-  getInterfaceClassName,
+  getInterfaceIdentifier,
   getInterfaceFileName,
-  getMessageDependency,
+  getFieldDependency,
   getMessageDependencies,
   isPrimitiveWrapper,
 } = require('../interface_utils.cjs');
@@ -51,7 +51,7 @@ function isBigInt(type) {
 function getWrapperInfo(dependency) {
   const [pkgName, subFolder, interfaceName] = dependency.split('/');
   const info = { pkgName, subFolder, interfaceName };
-  return { ...info, wrapperName: `${getInterfaceClassName(info)}Wrapper` };
+  return { ...info, wrapperName: `${getInterfaceIdentifier(info)}Wrapper` };
 }
 
 function extractMemberNames(fields) {
@@ -76,13 +76,14 @@ function generateMessage(data) {
   const messageInfo = data.messageInfo;
   const json = data.json;
   const isDebug = data.isDebug;
-  const primitiveWrapper = isPrimitiveWrapper(spec);
-  const stringWrapper = primitiveWrapper && spec.msgName === 'String';
+  const isPrimitiveWrapperMessage = isPrimitiveWrapper(spec);
+  const isStringWrapperMessage =
+    isPrimitiveWrapperMessage && spec.msgName === 'String';
 
   // Initialize variables
   const objectWrapper = spec.msgName + 'Wrapper';
   const arrayWrapper = spec.msgName + 'ArrayWrapper';
-  const messageArrayWrapper = primitiveWrapper
+  const messageArrayWrapper = isPrimitiveWrapperMessage
     ? spec.msgName + 'MessageArrayWrapper'
     : arrayWrapper;
   const refObjectType = spec.msgName + 'RefStruct';
@@ -99,8 +100,8 @@ function generateMessage(data) {
   }
 
   function getWrapperNameByType(type) {
-    if (primitiveWrapper) return objectWrapper;
-    return getWrapperInfo(getMessageDependency(type, messageInfo)).wrapperName;
+    if (isPrimitiveWrapperMessage) return objectWrapper;
+    return getWrapperInfo(getFieldDependency(type, messageInfo)).wrapperName;
   }
 
   function getArrayType(type) {
@@ -129,7 +130,7 @@ function generateMessage(data) {
     });
   }
 
-  const typedArray = primitiveWrapper
+  const typedArray = isPrimitiveWrapperMessage
     ? typedArrayTypes.get(spec.msgName.toLowerCase())
     : undefined;
 
@@ -139,7 +140,7 @@ function generateMessage(data) {
   // lib/distro.js is an ES module; require() returns its namespace, so unwrap .default.
   const DistroUtils = require('../../lib/distro.js').default;
   const needsRosidlBufferFields =
-    primitiveWrapper &&
+    isPrimitiveWrapperMessage &&
     DistroUtils.getDistroId() >= DistroUtils.DistroId.LYRICAL;
 
   // Start generating the code
@@ -161,7 +162,7 @@ const translator = require('../../rosidl_gen/message_translator.cjs');
 ${imports.join('\n')}
 
 ${
-  stringWrapper
+  isStringWrapperMessage
     ? `const ${refObjectType} = primitiveTypes.string;`
     : `const ${refObjectType} = StructType({
 ${spec.fields
@@ -194,8 +195,8 @@ const ${refArrayType} = ArrayType(${refObjectType});
 
 ${generateWrapperClass()}
 
-${generateArrayWrapperClass(arrayWrapper, refObjectArrayType, primitiveWrapper)}
-${primitiveWrapper ? generateArrayWrapperClass(messageArrayWrapper, spec.msgName + 'MessageRefStructArray', false) : ''}
+${generateArrayWrapperClass(arrayWrapper, refObjectArrayType, isPrimitiveWrapperMessage)}
+${isPrimitiveWrapperMessage ? generateArrayWrapperClass(messageArrayWrapper, spec.msgName + 'MessageRefStructArray', false) : ''}
 
 ${generateConstants()}
 
@@ -220,7 +221,7 @@ ${spec.fields
 ${field.type.isPrimitiveType && !isTypedArrayType(field.type) ? `      this.${field.name} = other.${field.name};` : ''}`;
     } else if (
       !field.type.isPrimitiveType ||
-      (field.type.type === 'string' && !stringWrapper)
+      (field.type.type === 'string' && !isStringWrapperMessage)
     ) {
       return `      this._wrapperFields.${field.name} =  new ${getWrapperNameByType(field.type)}(other._wrapperFields.${field.name});`;
     }
@@ -296,10 +297,10 @@ ${spec.fields
       return result;
     } else if (
       !field.type.isPrimitiveType ||
-      (field.type.type === 'string' && !stringWrapper)
+      (field.type.type === 'string' && !isStringWrapperMessage)
     ) {
       return `    this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}();`;
-    } else if (stringWrapper) {
+    } else if (isStringWrapperMessage) {
       return `    primitiveTypes.initString(this._refObject);`;
     }
     return '';
@@ -392,7 +393,7 @@ ${spec.fields
     }`;
     } else if (field.type.isArray || !field.type.isPrimitiveType) {
       return `    this._wrapperFields.${field.name}.copyRefObject(refObject.${field.name});`;
-    } else if (field.type.type === 'string' && !stringWrapper) {
+    } else if (field.type.type === 'string' && !isStringWrapperMessage) {
       return `    this._wrapperFields.${field.name}.data = refObject.${field.name}.data;`;
     } else if (field.type.isPrimitiveType) {
       return `    this._refObject.${field.name} = refObject.${field.name};`;
@@ -420,7 +421,7 @@ ${generateFreeStructMethod()}
   }
 
   static isPrimitive() {
-    return ${primitiveWrapper};
+    return ${isPrimitiveWrapperMessage};
   }
 
   static get isROSArray() {
@@ -466,7 +467,7 @@ ${spec.fields
     } else if (
       !field.type.isPrimitiveType ||
       field.type.isArray ||
-      (field.type.type === 'string' && !stringWrapper)
+      (field.type.type === 'string' && !isStringWrapperMessage)
     ) {
       return `    this._wrapperFields.${field.name}.copyRefObject(this._refObject.${field.name});`;
     }
@@ -490,7 +491,7 @@ ${spec.fields
     } else if (
       !field.type.isPrimitiveType ||
       field.type.isArray ||
-      (field.type.type === 'string' && !stringWrapper)
+      (field.type.type === 'string' && !isStringWrapperMessage)
     ) {
       return `    this._wrapperFields.${field.name}.copy(other._wrapperFields.${field.name});`;
     }
@@ -541,7 +542,7 @@ ${spec.fields
           } else if (isBigInt(field.type)) {
             return `    this._refObject.${field.name} = this._${field.name}Array.map(num => num.toString());`;
           } else {
-            return `    translator.assertPrimitiveArray(this._${field.name}Array);
+            return `    translator.assertNoObjectElements(this._${field.name}Array);
     this._refObject.${field.name} = this._${field.name}Array;`;
           }
         } else if (
@@ -595,12 +596,12 @@ ${spec.fields
           result += `    this._wrapperFields.${field.name}.freeze(own);
     this._refObject.${field.name} = this._wrapperFields.${field.name}.refObject;`;
           return result;
-        } else if (field.type.type === 'string' && !stringWrapper) {
+        } else if (field.type.type === 'string' && !isStringWrapperMessage) {
           return `    if (own) {
       this._wrapperFields.${field.name}.freeze(own);
     }
     this._refObject.${field.name} = this._wrapperFields.${field.name}.refObject;`;
-        } else if (stringWrapper) {
+        } else if (isStringWrapperMessage) {
           return `    if (own) {
       primitiveTypes.initString(this._refObject.ref(), own);
     }`;
@@ -641,10 +642,10 @@ ${spec.fields
     }`;
         } else if (
           !field.type.isPrimitiveType ||
-          (field.type.type === 'string' && !stringWrapper)
+          (field.type.type === 'string' && !isStringWrapperMessage)
         ) {
           return `    ${getWrapperNameByType(field.type)}.freeStruct(refObject.${field.name});`;
-        } else if (stringWrapper) {
+        } else if (isStringWrapperMessage) {
           return `    deallocator.freeStructMember(refObject, ${getWrapperNameByType(field.type)}.refObjectType, '${field.name}');`;
         }
         return '';
@@ -686,7 +687,7 @@ ${generateSetter(field)}
     } else if (
       !field.type.isArray &&
       field.type.type === 'string' &&
-      !stringWrapper
+      !isStringWrapperMessage
     ) {
       return `    return this._wrapperFields.${field.name}.data;`;
     } else if (isBigInt(field.type)) {
@@ -715,7 +716,7 @@ ${generateSetter(field)}
 
     if (field.type.isArray) {
       if (field.type.isPrimitiveType && !isTypedArrayType(field.type)) {
-        result += `    translator.assertPrimitiveArray(value);
+        result += `    translator.assertNoObjectElements(value);
     this._${field.name}Array = value;`;
       } else {
         result += `    this._wrapperFields.${field.name}.fill(value);`;
@@ -729,7 +730,7 @@ ${generateSetter(field)}
     } else if (
       !field.type.isArray &&
       field.type.type === 'string' &&
-      !stringWrapper
+      !isStringWrapperMessage
     ) {
       result += `    this._wrapperFields.${field.name}.data = value;`;
     } else if (isBigInt(field.type)) {
@@ -738,7 +739,7 @@ ${generateSetter(field)}
     }
     this._refObject.${field.name} = value.toString();`;
     } else {
-      if (stringWrapper) {
+      if (isStringWrapperMessage) {
         result += `    this._refObject.size = Buffer.byteLength(value);
     this._refObject.capacity = Buffer.byteLength(value) + 1;
 `;
@@ -782,7 +783,7 @@ class ${arrayWrapper} {
   }
 
   fill(values) {
-${primitiveArray ? '    translator.assertPrimitiveArray(values);' : ''}
+${primitiveArray ? '    translator.assertNoObjectElements(values);' : ''}
 ${
   useTypedArray
     ? `    if (Array.isArray(values)) {

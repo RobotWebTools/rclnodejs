@@ -18,7 +18,7 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
-function assertPrimitiveArray(values) {
+function assertNoObjectElements(values) {
   if (
     Array.isArray(values) &&
     values.some((value) => typeof value === 'object')
@@ -120,7 +120,7 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
-  assertPrimitiveArray,
+  assertNoObjectElements,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,
