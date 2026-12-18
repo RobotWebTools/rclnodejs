@@ -18,6 +18,15 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
+function assertPrimitiveArray(values) {
+  if (
+    Array.isArray(values) &&
+    values.some((value) => typeof value === 'object')
+  ) {
+    throw new TypeError('Expected an array of primitive values');
+  }
+}
+
 function copyMsgObject(msg, obj) {
   if (typeof obj === 'object') {
     for (let i in obj) {
@@ -111,6 +120,7 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
+  assertPrimitiveArray,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,

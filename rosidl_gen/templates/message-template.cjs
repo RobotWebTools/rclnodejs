@@ -541,7 +541,8 @@ ${spec.fields
           } else if (isBigInt(field.type)) {
             return `    this._refObject.${field.name} = this._${field.name}Array.map(num => num.toString());`;
           } else {
-            return `    this._refObject.${field.name} = this._${field.name}Array;`;
+            return `    translator.assertPrimitiveArray(this._${field.name}Array);
+    this._refObject.${field.name} = this._${field.name}Array;`;
           }
         } else if (
           field.type.isArray &&
@@ -714,7 +715,8 @@ ${generateSetter(field)}
 
     if (field.type.isArray) {
       if (field.type.isPrimitiveType && !isTypedArrayType(field.type)) {
-        result += `    this._${field.name}Array = value;`;
+        result += `    translator.assertPrimitiveArray(value);
+    this._${field.name}Array = value;`;
       } else {
         result += `    this._wrapperFields.${field.name}.fill(value);`;
       }
@@ -780,12 +782,10 @@ class ${arrayWrapper} {
   }
 
   fill(values) {
+${primitiveArray ? '    translator.assertPrimitiveArray(values);' : ''}
 ${
   useTypedArray
     ? `    if (Array.isArray(values)) {
-      if (values.some((value) => typeof value === 'object')) {
-        throw new TypeError('Expected an array of primitive values');
-      }
       this._wrappers = new ${typedArray.name}(values);
     } else {
       this._wrappers = values;
