@@ -864,11 +864,8 @@ ${
     }`
       : `    this._resize(values.length);
     values.forEach((value, index) => {
-      if (value instanceof ${objectWrapperName}) {
-        this._wrappers[index].copy(value);
-      } else {
-        this._wrappers[index] = new ${objectWrapperName}(value);
-      }
+      const message = value instanceof ${objectWrapperName} ? value : new ${objectWrapperName}(value);
+      this._wrappers[index].copy(message);
     });`
 }
   }
@@ -891,8 +888,7 @@ ${
     } else {
 ${
   useTypedArray
-    ? `      const buffer = Buffer.from(new Uint8Array(this._wrappers.buffer));
-      this._refObject.data = buffer;`
+    ? `      this._refObject.data = Buffer.copyBytesFrom(this._wrappers);`
     : `      this._refObject.data = this._refArray.buffer;`
 }
     }
@@ -979,7 +975,7 @@ ${
     this._resize(other.size);
 ${
   useTypedArray
-    ? `    this._wrappers = other._wrappers.slice();`
+    ? `    this._wrappers.set(other._wrappers);`
     : `    other._wrappers.forEach((wrapper, index) => {
       this._wrappers[index].copy(wrapper);
     });`
