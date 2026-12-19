@@ -41,14 +41,54 @@ try {
   assert.equal(new Message({ data: 'packed' }).data, 'packed');
   await rcl.regenerateAll();
   const Custom = rcl.require('tsdown_test_msgs/msg/Envelope');
+  const defaults = new Custom().toPlainObject();
+  assert.deepEqual(defaults.limits, [{ data: 0 }, { data: 0 }]);
+  assert.deepEqual(defaults.counts, []);
+  assert.deepEqual(defaults.bounded, []);
+  assert.deepEqual(new Custom(defaults).toPlainObject(), defaults);
+
   const custom = new Custom({
     header: { frame_id: 'packed_frame' },
     label: 'custom interface',
     serial: 9007199254740993n,
+    items: [{ value: 42 }],
+    counts: [{ data: 42 }, { data: 0 }],
+    limits: [{ data: -5 }, { data: 10 }],
+    samples: [42, 0],
   });
   assert.equal(custom.header.frame_id, 'packed_frame');
   assert.equal(custom.label, 'custom interface');
   assert.equal(custom.serial, 9007199254740993n);
+  const plain = custom.toPlainObject();
+  assert.deepEqual(plain.items, [{ value: 42 }]);
+  assert.deepEqual(plain.counts, [{ data: 42 }, { data: 0 }]);
+  assert.deepEqual(plain.limits, [{ data: -5 }, { data: 10 }]);
+  assert.deepEqual(plain.samples, new Int32Array([42, 0]));
+
+  custom.counts.data[0].data = 99;
+  custom.limits = [{ data: -5 }, { data: 12 }];
+  custom.samples[0] = 77;
+  custom.serialize();
+  assert.equal(custom.refObject.counts.data[0].data, 99);
+  assert.equal(custom.refObject.limits[1].data, 12);
+  assert.equal(custom.samples[0], 77);
+  assert.throws(() => (custom.limits = [{ data: 1 }]), RangeError);
+  assert.throws(
+    () => (custom.bounded = Array(6).fill({ data: 1 })),
+    RangeError
+  );
+
+  const CustomString = rcl.require('tsdown_test_msgs/msg/String');
+  assert.equal(CustomString.isPrimitive(), false);
+  const text = new CustomString({
+    header: { frame_id: 'map' },
+    label: 'test',
+    text: { data: 'nested' },
+  });
+  assert.equal(text.header.frame_id, 'map');
+  assert.equal(text.label, 'test');
+  assert.ok(text.text instanceof rcl.require('example_interfaces/msg/String'));
+  assert.equal(text.text.data, 'nested');
   const Fibonacci = rcl.require('example_interfaces/action/Fibonacci');
   const scope = `/package_${process.pid}`;
   const node = rcl.createNode(`package_${format}_${process.pid}`);

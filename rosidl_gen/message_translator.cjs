@@ -18,6 +18,15 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
+function assertNoObjectElements(values) {
+  if (
+    Array.isArray(values) &&
+    values.some((value) => typeof value === 'object')
+  ) {
+    throw new TypeError('Expected an array of primitive values');
+  }
+}
+
 function copyMsgObject(msg, obj) {
   if (typeof obj === 'object') {
     for (let i in obj) {
@@ -27,26 +36,11 @@ function copyMsgObject(msg, obj) {
           type === 'string' ||
           type === 'number' ||
           type === 'boolean' ||
-          type === 'bigint'
+          type === 'bigint' ||
+          Array.isArray(obj[i]) ||
+          isTypedArray(obj[i])
         ) {
-          // A primitive-type value
           msg[i] = obj[i];
-        } else if (Array.isArray(obj[i]) || isTypedArray(obj[i])) {
-          // It's an array
-          if (typeof obj[i][0] === 'object') {
-            // It's an array of objects: converting to ROS message objects
-            // 1. Extract the element-type first
-            // 2. Build the array by translate every elements
-            let msgArray = [];
-            obj[i].forEach((o) => {
-              msgArray.push(toROSMessage(msg[i].classType.elementType, o));
-            });
-            // 3. Assign
-            msg[i] = msgArray;
-          } else {
-            // It's an array of primitive-type elements or an empty array
-            msg[i] = obj[i];
-          }
         } else {
           // Proceed further of this object
           copyMsgObject(msg[i], obj[i]);
@@ -126,6 +120,7 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
+  assertNoObjectElements,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,

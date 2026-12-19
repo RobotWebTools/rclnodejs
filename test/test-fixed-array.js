@@ -130,6 +130,22 @@ describe('Test message which has a fixed array of 36', function () {
     done();
   });
 
+  it('copies messages with fixed arrays on fill', function () {
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const source = new Arrays();
+    source.basic_types_values = [{ int32_value: 87 }, {}, {}];
+
+    const messages = new Arrays.MessageArrayType();
+    messages.fill([source, source]);
+    messages.data[1].basic_types_values.data[0].int32_value = 4;
+
+    assert.strictEqual(
+      messages.data[0].basic_types_values.data[0].int32_value,
+      87
+    );
+    assert.strictEqual(source.basic_types_values.data[0].int32_value, 87);
+  });
+
   it('Tested with different kinds of fixed array', function (done) {
     const bacicType = {
       bool_value: true,

@@ -30,6 +30,54 @@ describe('rclnodejs message communication', function () {
     rclnodejs.shutdown();
   });
 
+  it('rejects message objects in primitive boolean arrays', function () {
+    const Sequences = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    assert.throws(
+      () => new Sequences({ bool_values: [{ data: false }] }),
+      TypeError
+    );
+
+    const message = new Sequences({ bool_values: [false, true] });
+    assert.throws(
+      () => (message.bool_values = [true, { data: false }]),
+      TypeError
+    );
+    assert.deepStrictEqual(message.bool_values, [false, true]);
+  });
+
+  it('checks boolean arrays mutated before serialization', function () {
+    for (const name of ['Arrays', 'BoundedSequences', 'UnboundedSequences']) {
+      const Message = rclnodejs.require(`test_msgs/msg/${name}`);
+      const message = new Message({ bool_values: [false, true, false] });
+      message.bool_values[0] = { data: false };
+      assert.throws(() => message.serialize(), TypeError);
+    }
+  });
+
+  it('rejects message objects when filling primitive wrappers directly', function () {
+    for (const name of ['Bool', 'Int32']) {
+      const Message = rclnodejs.require(`std_msgs/msg/${name}`);
+      const array = new Message.ArrayType();
+      assert.throws(() => array.fill([{ data: false }]), TypeError);
+    }
+  });
+
+  it('rejects message objects in primitive numeric arrays', function () {
+    const Int32MultiArray = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    assert.throws(
+      () => new Int32MultiArray({ data: [{ data: 42 }] }),
+      TypeError
+    );
+
+    const data = new Int32Array([42, 0]);
+    const message = new Int32MultiArray({ data });
+    assert.throws(() => (message.data = [1, { data: 2 }]), TypeError);
+    assert.strictEqual(message.data, data);
+
+    message.data = ['42', false];
+    assert.deepStrictEqual(message.data, new Int32Array([42, 0]));
+  });
+
   const layout = {
     dim: [
       { label: 'height', size: 10, stride: 600 },
