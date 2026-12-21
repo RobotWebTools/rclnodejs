@@ -27,6 +27,19 @@ describe('Rclnodejs message translation: complex types', function () {
     rclnodejs.shutdown();
   });
 
+  it('copies a nested message instance from a plain object', function () {
+    const Parameter = rclnodejs.require('rcl_interfaces/msg/Parameter');
+    const ParameterValue = rclnodejs.require(
+      'rcl_interfaces/msg/ParameterValue'
+    );
+    const value = new ParameterValue({ string_value: 'map' });
+    const parameter = new Parameter({ name: 'frame', value });
+
+    assert.strictEqual(parameter.value.string_value, 'map');
+    parameter.value.string_value = 'odom';
+    assert.strictEqual(value.string_value, 'map');
+  });
+
   it('copies nested arrays when message entries share plain input', function () {
     const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
     const value = {

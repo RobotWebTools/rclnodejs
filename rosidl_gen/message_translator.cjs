@@ -27,26 +27,53 @@ function assertNoObjectElements(values) {
   }
 }
 
+/**
+ * Copies matching fields from obj into msg. Nested plain objects are copied
+ * recursively. The generated setter copies matching ROS message instances.
+ * Unknown fields are ignored. Omitted fields retain their current values.
+ *
+ * @param {Object} msg - Destination ROS message instance, updated in place.
+ * @param {Object} obj - Plain JavaScript object keyed by ROS field name.
+ *   Each field can hold a primitive, an array, a TypedArray, a plain object,
+ *   or a ROS message instance of the declared field type.
+ *
+ * @example
+ * const value = new ParameterValue({ type: 4, string_value: 'map' });
+ * const obj = { name: 'frame', value };
+ * const msg = new Parameter(obj);
+ * console.log(msg.value.string_value); // 'map'
+ */
 function copyMsgObject(msg, obj) {
+  // Only objects can supply message fields to copy.
   if (typeof obj === 'object') {
     for (let i in obj) {
       if (msg.hasMember(i)) {
-        const type = typeof obj[i];
+        const value = obj[i];
+        const type = typeof value;
         if (
           type === 'string' ||
           type === 'number' ||
           type === 'boolean' ||
           type === 'bigint' ||
-          Array.isArray(obj[i]) ||
-          isTypedArray(obj[i])
+          Array.isArray(value) ||
+          isTypedArray(value)
         ) {
-          msg[i] = obj[i];
+          // The generated setter handles primitive values and converts array
+          // elements according to the ROS field type.
+          msg[i] = value;
         } else {
-          // Proceed further of this object
-          copyMsgObject(msg[i], obj[i]);
+          const field = msg[i];
+          if (field?.hasMember && value instanceof field.constructor) {
+            // Use the setter to copy a matching ROS message. Its field getters
+            // are not enumerable, so a for...in loop would miss them.
+            msg[i] = value;
+          } else {
+            // Copy plain object fields into the existing nested message.
+            copyMsgObject(field, value);
+          }
         }
       } else {
-        // Extra fields in obj (but not in msg)
+        // Ignore input properties not declared by the ROS message.
       }
     } // for
   }
