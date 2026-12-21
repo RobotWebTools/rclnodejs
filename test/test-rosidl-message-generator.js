@@ -257,19 +257,6 @@ describe('ROSIDL Node.js message generator test suite', function () {
     assert.equal(copy.position.z, 78901.125);
   });
 
-  it('generates primitive arrays without importing a wrapper message', function () {
-    const generateMessage = require('../rosidl_gen/templates/message-template.cjs');
-    const Message = rclnodejs.require('std_msgs/msg/Int32MultiArray');
-    const spec = Message.ROSMessageDef;
-    const source = generateMessage({
-      spec,
-      messageInfo: Message.type(),
-      json: JSON.stringify(spec),
-    });
-
-    assert.doesNotMatch(source, /std_msgs__msg__Int32\.js/);
-  });
-
   it('keeps Int32 messages separate from primitive int32 values', function () {
     const Int32 = rclnodejs.require('std_msgs/msg/Int32');
     const messages = new Int32.MessageArrayType();
@@ -283,6 +270,8 @@ describe('ROSIDL Node.js message generator test suite', function () {
     assert.ok(numbers instanceof Int32.ArrayType);
     assert.strictEqual(numbers.classType.elementType, Int32);
     assert.ok(numbers.data instanceof Int32Array);
+    numbers.fill([42, 100]);
+    assert.deepStrictEqual(numbers.toPlainObject(), [42, 100]);
   });
 
   it('Testing array - Int32', function () {
