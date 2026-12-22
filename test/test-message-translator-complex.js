@@ -62,6 +62,21 @@ describe('Rclnodejs message translation: complex types', function () {
 
   [
     {
+      pkg: 'test_msgs',
+      type: 'WStrings',
+      values: [
+        {
+          wstring_value: 'A\u{1d11e}B',
+          wstring_value_default1: '',
+          wstring_value_default2: '\u00e9',
+          wstring_value_default3: '\u4e2d',
+          array_of_wstrings: ['first', '', '\u4e2d'],
+          bounded_sequence_of_wstrings: ['\u{1d11e}', 'last'],
+          unbounded_sequence_of_wstrings: ['\u00e9', ''],
+        },
+      ],
+    },
+    {
       pkg: 'std_msgs',
       type: 'MultiArrayDimension',
       values: [

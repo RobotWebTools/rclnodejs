@@ -18,10 +18,72 @@ import rclnodejs from '../index.js';
 const { serializeMessage, deserializeMessage } = rclnodejs;
 
 describe('rclnodejs publisher test suite', function () {
+  it('rechecks fixed and bounded string array lengths before writing', function () {
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const fixed = new Arrays();
+    assert.deepStrictEqual(fixed.string_values, ['', '', '']);
+    fixed.string_values.pop();
+    assert.throws(() => fixed.serialize(), RangeError);
+
+    const Bounded = rclnodejs.require('test_msgs/msg/BoundedSequences');
+    const bounded = new Bounded({ string_values: ['a', 'b', 'c'] });
+    bounded.string_values.push('d');
+    assert.throws(() => bounded.serialize(), RangeError);
+  });
+
+  it('validates wide string arrays after in-place edits', function () {
+    const Message = rclnodejs.require('test_msgs/msg/WStrings');
+    const message = new Message();
+    message.array_of_wstrings.pop();
+    assert.throws(() => message.serialize(), RangeError);
+    message.array_of_wstrings.push('');
+    message.bounded_sequence_of_wstrings.push('a', 'b', 'c', 'd');
+    assert.throws(() => message.serialize(), RangeError);
+    message.bounded_sequence_of_wstrings.pop();
+    message.unbounded_sequence_of_wstrings.length = 1;
+    assert.throws(() => message.serialize(), TypeError);
+  });
+
+  it('round-trips wide string defaults, arrays and sequences', function () {
+    const Message = rclnodejs.require('test_msgs/msg/WStrings');
+    const values = ['', '\u4e2d', 'A\u{1d11e}B'];
+    const message = new Message({
+      wstring_value: values[2],
+      array_of_wstrings: values,
+      bounded_sequence_of_wstrings: values,
+      unbounded_sequence_of_wstrings: [...values, 'last'],
+    });
+    assert.strictEqual(
+      message.wstring_value_default2,
+      'Hell\u00f6 w\u00f6rld!'
+    );
+    const expected = message.toPlainObject();
+    const received = deserializeMessage(
+      serializeMessage(message, Message),
+      Message
+    );
+    assert.deepStrictEqual(received.toPlainObject(), expected);
+    const copy = Message.createFromRefObject(received.refObject);
+    assert.deepStrictEqual(copy.toPlainObject(), expected);
+    const buffer = serializeMessage(received, Message);
+    assert.deepStrictEqual(
+      deserializeMessage(buffer, Message).toPlainObject(),
+      expected
+    );
+  });
+
   [
     {
       type: 'std_msgs/msg/String',
-      value: 'Hello ROS 2.0 Serialization!',
+      value: 'Hello ROS 2.0 Serialization! \u4e2d\u{1d11e}',
+    },
+    {
+      type: 'example_interfaces/msg/WString',
+      value: 'A\u{1d11e}\u4e2d',
+    },
+    {
+      type: 'std_msgs/msg/Int32MultiArray',
+      value: { data: [42, 0, -7] },
     },
     {
       type: 'std_msgs/msg/MultiArrayDimension',

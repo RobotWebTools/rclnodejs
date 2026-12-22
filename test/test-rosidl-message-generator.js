@@ -143,6 +143,40 @@ describe('ROSIDL Node.js message generator test suite', function () {
     assert.equal(msg.data, '123570');
   });
 
+  it('distinguishes String and WString wrappers by their data field', function () {
+    const generateMessage = require('../rosidl_gen/templates/message-template.cjs');
+    const StringMessage = rclnodejs.require('std_msgs/msg/String');
+    const WStringMessage = rclnodejs.require('example_interfaces/msg/WString');
+    assert.strictEqual(StringMessage.isPrimitive(), true);
+    assert.strictEqual(WStringMessage.isPrimitive(), true);
+
+    const spec = {
+      ...StringMessage.ROSMessageDef,
+      fields: WStringMessage.ROSMessageDef.fields,
+    };
+    const source = generateMessage({
+      spec,
+      messageInfo: StringMessage.type(),
+      json: JSON.stringify(spec),
+    });
+    assert.match(source, /data: primitiveTypes\.wstring,/);
+    assert.match(source, /static isPrimitive\(\)\s*\{\s*return false;/);
+  });
+
+  it('does not import std_msgs/String for a primitive string field', function () {
+    const generateMessage = require('../rosidl_gen/templates/message-template.cjs');
+    const Header = rclnodejs.require('std_msgs/msg/Header');
+    const spec = Header.ROSMessageDef;
+    const source = generateMessage({
+      spec,
+      messageInfo: Header.type(),
+      json: JSON.stringify(spec),
+    });
+    assert.doesNotMatch(source, /std_msgs__msg__String\.js/);
+    const header = new Header({ frame_id: 'map' });
+    assert.strictEqual(header.frame_id, 'map');
+  });
+
   it('Testing message with all-primitive members - ColorRGBA', function () {
     let ColorRGBA = rclnodejs.require('std_msgs').msg.ColorRGBA;
     let msg = new ColorRGBA();

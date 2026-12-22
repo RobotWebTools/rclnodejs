@@ -24,25 +24,93 @@ const StringRefStruct = StructType({
   capacity: ref.types.size_t,
 });
 
-function initString(str, own = false) {
-  if (own) {
-    if (!(str instanceof Buffer)) {
-      throw new TypeError(
-        'Invalid argument: should provide a Node Buffer to bindingsStringInit()'
-      );
-    }
-    rclnodejs.initString(str);
-  } else {
-    if (!(str instanceof StringRefStruct)) {
-      throw new TypeError(
-        'Invalid argument: should provide a type of StringRefStruct'
-      );
-    }
+const WStringRefStruct = StructType({
+  data: ref.refType(ref.types.uint16),
+  size: ref.types.size_t,
+  capacity: ref.types.size_t,
+});
 
-    str.data = Buffer.alloc(1).fill('\u0000');
+function createString(value) {
+  if (typeof value !== 'string') {
+    throw new TypeError('Expected a string');
+  }
+  const size = Buffer.byteLength(value);
+  return new StringRefStruct({ data: value, size, capacity: size + 1 });
+}
+
+function createWString(value) {
+  if (typeof value !== 'string') {
+    throw new TypeError('Expected a string for wstring');
+  }
+  const data = Buffer.from(value + '\0', 'utf16le');
+  if (ref.endianness === 'BE') data.swap16();
+  return new WStringRefStruct({
+    data,
+    size: value.length,
+    capacity: value.length + 1,
+  });
+}
+
+function createStringArray(
+  values,
+  createElement,
+  maxLength = Infinity,
+  isFixed = false
+) {
+  if (!Array.isArray(values)) {
+    throw new TypeError('Expected an array of strings');
+  }
+  if (isFixed ? values.length !== maxLength : values.length > maxLength) {
+    throw new RangeError('Invalid string array length');
+  }
+  return Array.from(values, createElement);
+}
+
+function readString(str) {
+  if (str.size === 0) return '';
+  return ref
+    .readPointer(str.ref(), StringRefStruct.fields.data.offset, str.size)
+    .toString('utf-8');
+}
+
+function readWString(str) {
+  if (str.size === 0) return '';
+  const byteLength = str.size * ref.types.uint16.size;
+  return ref.reinterpret(str.data, byteLength).toString('ucs2');
+}
+
+function stringInitializer(Struct, unitSize, init) {
+  return (str, own = false) => {
+    if (own) {
+      if (!Buffer.isBuffer(str) || str.length < Struct.size) {
+        throw new TypeError('Expected a Node Buffer for ROS string storage');
+      }
+      init(str);
+      return;
+    }
+    if (!(str instanceof Struct)) {
+      throw new TypeError('Expected a ROS string struct');
+    }
+    str.data = Buffer.alloc(unitSize);
     str.size = 0;
     str.capacity = 1;
-  }
+  };
+}
+
+function finiString(str) {
+  rclnodejs.finiString(ref.ref(str.ref()));
+}
+
+function finiWString(str) {
+  rclnodejs.finiWString(ref.ref(str.ref()));
+}
+
+function finiStringSequence(sequence) {
+  rclnodejs.finiStringSequence(ref.ref(sequence.ref()));
+}
+
+function finiWStringSequence(sequence) {
+  rclnodejs.finiWStringSequence(ref.ref(sequence.ref()));
 }
 
 module.exports = {
@@ -60,6 +128,20 @@ module.exports = {
   char: ref.types.char,
   byte: ref.types.byte,
   string: StringRefStruct,
-  wstring: StringRefStruct,
-  initString: initString,
+  wstring: WStringRefStruct,
+  createString,
+  createWString,
+  createStringArray,
+  readString,
+  readWString,
+  initString: stringInitializer(StringRefStruct, 1, rclnodejs.initString),
+  initWString: stringInitializer(
+    WStringRefStruct,
+    ref.types.uint16.size,
+    rclnodejs.initWString
+  ),
+  finiString,
+  finiWString,
+  finiStringSequence,
+  finiWStringSequence,
 };
