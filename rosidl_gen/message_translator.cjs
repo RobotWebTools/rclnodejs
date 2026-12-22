@@ -101,8 +101,8 @@ function toPlainObject(message, enableTypedArray = true) {
       if (def.fields[i].type.isPrimitiveType) {
         if (
           def.fields[i].type.isArray &&
-          message._wrapperFields[name].constructor.useTypedArray &&
-          !enableTypedArray
+          !enableTypedArray &&
+          isTypedArray(message[name])
         ) {
           obj[name] = Array.from(message[name]);
         } else {
@@ -111,15 +111,11 @@ function toPlainObject(message, enableTypedArray = true) {
           // TODO(Kenny): make sure Int64 & Uint64 type can be copied here
           obj[name] = message[name];
         }
-      } else if (
-        def.fields[i].type.isArray &&
-        def.fields[i].type.type === 'Constants'
-      ) {
-        // For a constants array, because its field is empty we just return an empty array here.
-        obj[name] = [];
       } else {
-        // Proceed further
-        obj[name] = toPlainObject(message[name], enableTypedArray);
+        const value = message[name];
+        obj[name] = Array.isArray(value)
+          ? value
+          : toPlainObject(value, enableTypedArray);
       }
     }
     return obj;

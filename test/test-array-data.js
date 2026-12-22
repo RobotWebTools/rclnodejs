@@ -16,6 +16,7 @@ import assert from 'assert';
 import deepEqual from 'deep-equal';
 import rclnodejs from '../index.js';
 import translator from '../rosidl_gen/message_translator.cjs';
+import ref from '../third_party/ref-napi/index.js';
 import * as arrayGen from './array_generator.js';
 import { isTypedArray } from './utils.js';
 
@@ -45,6 +46,20 @@ describe('rclnodejs message communication', function () {
     assert.deepStrictEqual(message.bool_values, [false, true]);
   });
 
+  it('serializes typed arrays as boolean sequences', function () {
+    for (const name of ['BoundedSequences', 'UnboundedSequences']) {
+      const Message = rclnodejs.require(`test_msgs/msg/${name}`);
+      const message = new Message({ bool_values: new Uint8Array([0, 1, 0]) });
+      message.serialize();
+
+      const { data, size } = message.refObject.bool_values;
+      assert.strictEqual(size, 3);
+      assert.ok(!ref.isNull(data.buffer), name);
+      data.length = size;
+      assert.deepStrictEqual(Array.from(data), [false, true, false]);
+    }
+  });
+
   it('checks boolean arrays mutated before serialization', function () {
     for (const name of ['Arrays', 'BoundedSequences', 'UnboundedSequences']) {
       const Message = rclnodejs.require(`test_msgs/msg/${name}`);
@@ -54,11 +69,16 @@ describe('rclnodejs message communication', function () {
     }
   });
 
-  it('rejects message objects when filling primitive wrappers directly', function () {
-    for (const name of ['Bool', 'Int32']) {
+  it('requires message objects when filling named arrays', function () {
+    for (const [name, value] of [
+      ['Bool', false],
+      ['Int32', 42],
+    ]) {
       const Message = rclnodejs.require(`std_msgs/msg/${name}`);
       const array = new Message.ArrayType();
-      assert.throws(() => array.fill([{ data: false }]), TypeError);
+      array.fill([{ data: value }]);
+      assert.throws(() => array.fill([value]), TypeError);
+      assert.deepStrictEqual(array.toPlainObject(), [{ data: value }]);
     }
   });
 

@@ -119,6 +119,8 @@ describe('Test bounded sequeces', function () {
       'bounded_sequences',
       (response) => {
         clearInterval(timer);
+        assert.deepStrictEqual(response.int64_values, expected.int64_values);
+        assert.deepStrictEqual(response.uint64_values, expected.uint64_values);
         assert.deepEqual(response, expected);
         node.destroy();
         done();

@@ -135,7 +135,7 @@ describe('Test message which has a fixed array of 36', function () {
     const source = new Arrays();
     source.basic_types_values = [{ int32_value: 87 }, {}, {}];
 
-    const messages = new Arrays.MessageArrayType();
+    const messages = new Arrays.ArrayType();
     messages.fill([source, source]);
     messages.data[1].basic_types_values.data[0].int32_value = 4;
 

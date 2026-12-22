@@ -130,14 +130,15 @@ describe('Installed package compatibility', function () {
     fs.mkdirSync(messages, { recursive: true });
     fs.writeFileSync(
       path.join(index, 'tsdown_test_msgs'),
-      'msg/Envelope.msg\nmsg/Int16.msg\nmsg/Int32.msg\nmsg/String.msg\n'
+      'msg/Envelope.msg\nmsg/Int16.msg\nmsg/Int32.msg\nmsg/String.msg\nmsg/Constants.msg\n'
     );
     fs.writeFileSync(
       path.join(messages, 'Envelope.msg'),
       'std_msgs/Header header\nstring label\nint64 serial\nInt32[] items\n' +
         'std_msgs/Int32[] counts\nInt16[2] limits\nint32[] samples\n' +
-        'std_msgs/Int32[<=5] bounded\n'
+        'std_msgs/Int32[<=5] bounded\nConstants[] entries\n'
     );
+    fs.writeFileSync(path.join(messages, 'Constants.msg'), 'int32 value\n');
     fs.writeFileSync(path.join(messages, 'Int16.msg'), 'int16 data\n');
     fs.writeFileSync(path.join(messages, 'Int32.msg'), 'int32 value\n');
     fs.writeFileSync(
@@ -201,7 +202,6 @@ describe('Installed package compatibility', function () {
       'cli/templates/typescript/tsconfig.json.tmpl',
       'cli/templates/typescript/src/index.ts.tmpl',
       'rosidl_gen/index.cjs',
-      'rosidl_gen/interface_utils.cjs',
       'rostsd_gen/index.cjs',
     ]) {
       assert.ok(packedFiles.has(file), file);
