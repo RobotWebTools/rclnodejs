@@ -602,6 +602,11 @@ ${spec.fields
 }`;
   }
 
+  /**
+   * Generates code for deserialize() and copyRefObject() to read fixed-size
+   * primitive arrays and sequences. A TypedArray can take ownership of a ROS
+   * sequence buffer, but must copy borrowed data to avoid freeing it.
+   */
   function readPrimitiveArray({ name, type }) {
     if (isTypedArrayType(type)) {
       const TypedArray = getTypedArrayName(type);
@@ -640,7 +645,12 @@ ${spec.fields
     }`;
   }
 
-  function freezePrimitiveSequence({ name, type }) {
+  /**
+   * Generates freeze() code for bounded and unbounded primitive sequences.
+   * The message keeps the backing buffers alive during serialization. When
+   * receiving data, it starts with an empty sequence for ROS to populate.
+   */
+  function writePrimitiveArray({ name, type }) {
     let write;
     if (isTypedArrayType(type)) {
       write = 'sequence.data = Buffer.copyBytesFrom(values);';
@@ -709,7 +719,7 @@ ${spec.fields
         ) {
           return `    this._refObject.${field.name} = Array.from(this._${field.name}Array);`;
         } else if (field.type.isArray && field.type.isPrimitiveType) {
-          return freezePrimitiveSequence(field);
+          return writePrimitiveArray(field);
         } else if (
           field.type.isArray &&
           !field.type.isPrimitiveType &&
