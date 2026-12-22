@@ -147,7 +147,9 @@ function isStringType(type) {
 }
 
 function isBigInt(type) {
-  return ['int64', 'uint64'].includes(type.type.toLowerCase());
+  return (
+    type.isPrimitiveType && (type.type === 'int64' || type.type === 'uint64')
+  );
 }
 
 function getModuleNameByType(type, messageInfo) {
