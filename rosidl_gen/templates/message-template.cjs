@@ -55,10 +55,10 @@ function getPrimitiveNameByType(type) {
 }
 
 function getTypedArrayName(type) {
-  const typeName = type.type.toLowerCase();
+  const t = type.type.toLowerCase();
   let typedArrayName = null;
 
-  switch (typeName) {
+  switch (t) {
     case 'byte':
     case 'octet':
     case 'uint8':
@@ -244,7 +244,6 @@ function generateMessage(data) {
   }
 
   function getWrapperNameByType(type) {
-    if (isPrimitiveWrapperMessage) return objectWrapper;
     return getModuleNameByType(type, messageInfo) + 'Wrapper';
   }
 
@@ -801,7 +800,7 @@ ${
         ) {
           return `    ${getWrapperNameByType(field.type)}.freeStruct(refObject.${field.name});`;
         } else if (isStringWrapperMessage) {
-          return `    deallocator.freeStructMember(refObject, ${getWrapperNameByType(field.type)}.refObjectType, '${field.name}');`;
+          return `    deallocator.freeStructMember(refObject, ${objectWrapper}.refObjectType, '${field.name}');`;
         }
         return '';
       })
@@ -1005,7 +1004,7 @@ ${generateSetter(field)}
   }
 
   static freeArray(refObject) {
-    const refObjectArray = refObject.data;
+    let refObjectArray = refObject.data;
     refObjectArray.length = refObject.size;
     for (let index = 0; index < refObject.size; index++) {
       ${objectWrapper}.freeStruct(refObjectArray[index]);
