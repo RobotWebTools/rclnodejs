@@ -1000,7 +1000,10 @@ ${generateSetter(field)}
     if (spec.constants && spec.constants.length > 0) {
       return spec.constants
         .map((c) => {
-          const value = c.type === 'string' ? `"${c.value}"` : c.value;
+          const value =
+            c.type === 'string' || c.type === 'wstring'
+              ? JSON.stringify(c.value)
+              : c.value;
           return `Object.defineProperty(${objectWrapper}, "${c.name}", {value: ${value}, writable: false, enumerable: true, configurable: true});`;
         })
         .join('\n');

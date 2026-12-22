@@ -138,7 +138,11 @@ describe('Installed package compatibility', function () {
         'std_msgs/Int32[] counts\nInt16[2] limits\nint32[] samples\n' +
         'std_msgs/Int32[<=5] bounded\nConstants[] entries\n'
     );
-    fs.writeFileSync(path.join(messages, 'Constants.msg'), 'int32 value\n');
+    fs.writeFileSync(
+      path.join(messages, 'Constants.msg'),
+      `wstring LABEL='Hello "\u4e16\u754c"'\n` +
+        'string FRAME="base\\tool"\nint32 value\n'
+    );
     fs.writeFileSync(path.join(messages, 'Int16.msg'), 'int16 data\n');
     fs.writeFileSync(path.join(messages, 'Int32.msg'), 'int32 value\n');
     fs.writeFileSync(

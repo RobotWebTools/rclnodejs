@@ -40,6 +40,9 @@ try {
   const Message = rcl.require('std_msgs/msg/String');
   assert.equal(new Message({ data: 'packed' }).data, 'packed');
   await rcl.regenerateAll();
+  const Constants = rcl.require('tsdown_test_msgs/msg/Constants');
+  assert.equal(Constants.LABEL, 'Hello "\u4e16\u754c"');
+  assert.equal(Constants.FRAME, 'base\\tool');
   const Custom = rcl.require('tsdown_test_msgs/msg/Envelope');
   const defaults = new Custom().toPlainObject();
   assert.deepEqual(defaults.limits, [{ data: 0 }, { data: 0 }]);
