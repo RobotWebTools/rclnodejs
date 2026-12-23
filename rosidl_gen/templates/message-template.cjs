@@ -100,6 +100,25 @@ function getTypedArrayName(type) {
   return typedArrayName;
 }
 
+/**
+ * On Node.js, the ArrayBuffer backing each TypedArray below can take ownership
+ * of a nonempty ROS-owned sequence, bounded or unbounded. Fixed-size arrays
+ * are copied because their data is embedded in the ROS message struct and
+ * cannot be freed separately. Borrowed sequences are also copied.
+ *
+ * | ROS field type | JavaScript TypedArray |
+ * | -------------- | --------------------- |
+ * | `int8[]`       | `Int8Array`           |
+ * | `uint8[]`      | `Uint8Array`          |
+ * | `int16[]`      | `Int16Array`          |
+ * | `uint16[]`     | `Uint16Array`         |
+ * | `int32[]`      | `Int32Array`          |
+ * | `uint32[]`     | `Uint32Array`         |
+ * | `float32[]`    | `Float32Array`        |
+ * | `float64[]`    | `Float64Array`        |
+ * | `byte[]`       | `Uint8Array`          |
+ * | `char[]`       | `Int8Array`           |
+ */
 const typedArrayType = [
   'int8',
   'uint8',
@@ -434,6 +453,7 @@ ${spec.fields
   static createFromRefObject(refObject) {
     let self = new ${objectWrapper}();
     self.copyRefObject(refObject);
+    self.freeze(/*own=*/false);
     return self;
   }
 
@@ -459,8 +479,8 @@ ${spec.fields
   }
 
   freeze(own) {
-    this._refObject[rosOwned] = own;
 ${generateFreezeMethod()}
+    this._refObject[rosOwned] = own;
   }
 
   serialize() {
@@ -506,7 +526,7 @@ ${generateFreeStructMethod()}
   }
 
   static destroyRawROS(msg) {
-    if (!msg.refObject[rosOwned]) return;
+    if (!msg._refObject[rosOwned]) return;
     msg.refObject[rosOwned] = false;
     ${objectWrapper}.freeStruct(msg.refObject);
   }
@@ -524,6 +544,8 @@ ${generateFreeStructMethod()}
   }
 
   get refObject() {
+    // A shallow struct copy inherits pointers but not the ownership marker.
+    if (!(rosOwned in this._refObject)) this.freeze(/*own=*/false);
     return this._refObject;
   }
 
@@ -594,6 +616,7 @@ ${spec.fields
    * Generates code for deserialize() and copyRefObject() to read fixed-size
    * primitive arrays and sequences. A TypedArray can take ownership of a ROS
    * sequence buffer, but must copy borrowed data to avoid freeing it.
+   * Opaque ROSIDL backend buffers are rejected; subscriptions are CPU-only.
    */
   function readPrimitiveArray({ name, type }) {
     if (isTypedArrayType(type)) {
@@ -602,7 +625,11 @@ ${spec.fields
         return `    this._${name}Array = ${TypedArray}.from(refObject.${name}.toArray());`;
       }
       return `    {
+      // ROS 2 represents variable-length arrays as Sequence structs in C.
       const sequence = refObject.${name};
+      if (sequence.is_rosidl_buffer) {
+        throw new TypeError('ROSIDL buffer-backed sequences are not supported');
+      }
       const { data, size } = sequence;
       const byteLength = size * ${TypedArray}.BYTES_PER_ELEMENT;
       if (takeOwnership && size) {
@@ -759,7 +786,9 @@ ${spec.fields
           !field.type.isFixedSizeArray &&
           field.type.isPrimitiveType
         ) {
-          return `    if (refObject.${field.name}.capacity !== 0) {
+          return `    if (refObject.${field.name}.is_rosidl_buffer) {
+      primitiveTypes.finiRosidlBuffer(refObject.${field.name});
+    } else if (refObject.${field.name}.capacity !== 0) {
       deallocator.freeStructMember(refObject.${field.name}, ${field.type.type}Sequence, 'data');
     }`;
         } else if (field.type.isArray && !field.type.isFixedSizeArray) {

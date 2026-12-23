@@ -22,6 +22,31 @@ import ref from '../third_party/ref-napi/index.js';
 const { serializeMessage, deserializeMessage } = rclnodejs;
 
 describe('rclnodejs publisher test suite', function () {
+  it('rebinds copied sequence pointers to the destination storage', function () {
+    const Message = rclnodejs.require('trajectory_msgs/msg/JointTrajectory');
+    const original = new Message({ points: [{ positions: [1, 2] }] });
+    const fromRaw = Message.createFromRefObject(original.refObject);
+    const copy = new Message();
+    copy.copy(original);
+    const source = original.refObject.points.data;
+    for (const message of [fromRaw, copy]) {
+      const points = message.refObject.points.data;
+      assert.ok(!ref.isNull(points.buffer));
+      assert.notStrictEqual(
+        points.buffer.hexAddress(),
+        source.buffer.hexAddress()
+      );
+      assert.notStrictEqual(
+        points[0].positions.data.hexAddress(),
+        source[0].positions.data.hexAddress()
+      );
+      assert.deepStrictEqual(
+        Message.createFromRefObject(message.refObject).toPlainObject(),
+        original.toPlainObject()
+      );
+    }
+  });
+
   it('transfers a nested numeric sequence only once', function () {
     const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
     const message = new Event({

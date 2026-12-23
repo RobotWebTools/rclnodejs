@@ -17,6 +17,9 @@
 #include <node_version.h>
 #include <rcl/arguments.h>
 #include <rcl/rcl.h>
+#if ROS_VERSION >= 2605
+#include <rosidl_runtime_c/primitives_sequence_functions.h>
+#endif
 #include <rosidl_runtime_c/string_functions.h>
 #include <rosidl_runtime_c/u16string_functions.h>
 
@@ -179,6 +182,10 @@ Napi::Object InitBindings(Napi::Env env, Napi::Object exports) {
   exports.Set(
       "finiWStringSequence",
       StringFinalizer(env, rosidl_runtime_c__U16String__Sequence__fini));
+#if ROS_VERSION >= 2605
+  exports.Set("finiRosidlBuffer",
+              StringFinalizer(env, rosidl_runtime_c__uint8__Sequence__fini));
+#endif
   exports.Set("freeMemeoryAtOffset",
               Napi::Function::New(env, FreeMemeoryAtOffset));
   exports.Set("createArrayBufferFromAddress",
