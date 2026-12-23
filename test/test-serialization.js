@@ -13,11 +13,76 @@
 // limitations under the License.
 
 import assert from 'assert';
+import sinon from 'sinon';
 import rclnodejs from '../index.js';
+import native from '../lib/native_loader.js';
+import deallocator from '../rosidl_gen/deallocator.cjs';
+import ref from '../third_party/ref-napi/index.js';
 
 const { serializeMessage, deserializeMessage } = rclnodejs;
 
 describe('rclnodejs publisher test suite', function () {
+  it('transfers a nested numeric sequence only once', function () {
+    const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
+    const message = new Event({
+      new_parameters: [{ value: { double_array_value: [1, 2] } }],
+    });
+    const buffer = serializeMessage(message, Event);
+    const raw = new Event();
+    const received = new Event();
+    const { pkgName, subFolder, interfaceName } = Event.type();
+    const values = (event) =>
+      event.new_parameters.data[0].value.double_array_value;
+    const storage = raw.toRawROS();
+    try {
+      native.deserialize(pkgName, subFolder, interfaceName, buffer, storage);
+      received.deserialize(raw.refObject);
+      const sequence = values(raw.refObject);
+      assert.ok(ref.isNull(sequence.data));
+      assert.strictEqual(sequence.size, 0);
+      assert.strictEqual(sequence.capacity, 0);
+
+      const second = new Event();
+      second.deserialize(raw.refObject);
+      assert.strictEqual(values(second).length, 0);
+    } finally {
+      Event.destroyRawROS(raw);
+    }
+    assert.deepStrictEqual(values(received), new Float64Array([1, 2]));
+  });
+
+  it('releases only untransferred numeric sequences after a conversion error', function () {
+    const Scan = rclnodejs.require('sensor_msgs/msg/LaserScan');
+    const scan = new Scan({ ranges: [1, 2], intensities: [3, 4] });
+    const buffer = serializeMessage(scan, Scan);
+    const sandbox = sinon.createSandbox();
+    const error = new Error('conversion failed');
+    try {
+      const transfer = sandbox.stub(native, 'createArrayBufferFromAddress');
+      transfer.callThrough();
+      transfer.onSecondCall().throws(error);
+      const release = deallocator.freeStructMember;
+      const free = sandbox
+        .stub(deallocator, 'freeStructMember')
+        .callsFake((sequence, type, name) => {
+          assert.strictEqual(
+            sequence.data.hexAddress(),
+            transfer.secondCall.args[0]
+          );
+          release(sequence, type, name);
+        });
+
+      assert.throws(
+        () => deserializeMessage(buffer, Scan),
+        (err) => err === error
+      );
+      assert.strictEqual(transfer.callCount, 2);
+      assert.strictEqual(free.callCount, 1);
+    } finally {
+      sandbox.restore();
+    }
+  });
+
   it('rechecks fixed and bounded string array lengths before writing', function () {
     const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
     const fixed = new Arrays();

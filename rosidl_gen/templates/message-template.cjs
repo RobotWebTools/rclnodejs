@@ -251,7 +251,7 @@ function generateMessage(data) {
     return getModuleNameByType(type, messageInfo) + 'Wrapper';
   }
 
-  function generatePrimitiveSequence(type) {
+  function generatePrimitiveSequenceType(type) {
     const element = `primitiveTypes.${type.type}`;
     return `const ${type.type}Sequence = StructType({
   data: ${isTypedArrayType(type) ? `ref.refType(${element})` : `ArrayType(${element})`},
@@ -285,7 +285,7 @@ const rosOwned = Symbol('rosOwned');
 
 ${[...imports].join('\n')}
 
-${[...sequences.values()].map(generatePrimitiveSequence).join('\n')}
+${[...sequences.values()].map(generatePrimitiveSequenceType).join('\n')}
 
 const ${refObjectType} = StructType({
 ${spec.fields
@@ -549,7 +549,7 @@ ${spec.fields
       this._wrapperFields.${field.name}.data[i].copyRefObject(refObject.${field.name}[i], takeOwnership);
     }`;
     } else if (!field.type.isPrimitiveType) {
-      return `    this._wrapperFields.${field.name}.copyRefObject(this._refObject.${field.name}, takeOwnership);`;
+      return `    this._wrapperFields.${field.name}.copyRefObject(refObject.${field.name}, takeOwnership);`;
     }
     return '';
   })
@@ -602,12 +602,15 @@ ${spec.fields
         return `    this._${name}Array = ${TypedArray}.from(refObject.${name}.toArray());`;
       }
       return `    {
-      const { data, size } = refObject.${name};
+      const sequence = refObject.${name};
+      const { data, size } = sequence;
       const byteLength = size * ${TypedArray}.BYTES_PER_ELEMENT;
       if (takeOwnership && size) {
-        this._${name}Array = new ${TypedArray}(
-          rclnodejs.createArrayBufferFromAddress(data.hexAddress(), byteLength)
-        );
+        const buffer = rclnodejs.createArrayBufferFromAddress(data.hexAddress(), byteLength);
+        sequence.data = null;
+        sequence.size = 0;
+        sequence.capacity = 0;
+        this._${name}Array = new ${TypedArray}(buffer);
       } else {
         this._${name}Array = new ${TypedArray}(size);
         if (size) data.copy(Buffer.from(this._${name}Array.buffer), 0, 0, byteLength);
@@ -756,8 +759,7 @@ ${spec.fields
           !field.type.isFixedSizeArray &&
           field.type.isPrimitiveType
         ) {
-          if (isTypedArrayType(field.type)) return '';
-          return `    if (refObject.${field.name}.size != 0) {
+          return `    if (refObject.${field.name}.capacity !== 0) {
       deallocator.freeStructMember(refObject.${field.name}, ${field.type.type}Sequence, 'data');
     }`;
         } else if (field.type.isArray && !field.type.isFixedSizeArray) {
@@ -838,8 +840,12 @@ ${generateSetter(field)}
     }
 
     if (field.type.isArray && field.type.isPrimitiveType) {
+      const TypedArray = getTypedArrayName(field.type);
+      const values = isTypedArrayType(field.type)
+        ? `value instanceof ${TypedArray} ? value : new ${TypedArray}(value)`
+        : 'value';
       result += `    translator.assertNoObjectElements(value);
-    this._${field.name}Array = ${isTypedArrayType(field.type) ? `Array.isArray(value) ? new ${getTypedArrayName(field.type)}(value) : value` : 'value'};`;
+    this._${field.name}Array = ${values};`;
     } else if (field.type.isArray && !field.type.isPrimitiveType) {
       result += `    this._wrapperFields.${field.name}.fill(value);`;
     } else if (!field.type.isPrimitiveType && !field.type.isArray) {

@@ -98,6 +98,26 @@ describe('rclnodejs message communication', function () {
     assert.deepStrictEqual(message.data, new Int32Array([42, 0]));
   });
 
+  it('converts mismatched typed arrays before copying or serializing', function () {
+    const Message = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    const expected = new Int32Array([10, 20]);
+    for (const input of [
+      new Float32Array(expected),
+      new Uint8Array(expected),
+    ]) {
+      const original = new Message({ data: input });
+      assert.deepStrictEqual(original.data, expected);
+      const copy = new Message();
+      copy.copy(original);
+
+      for (const message of [original, new Message(original), copy]) {
+        const buffer = rclnodejs.serializeMessage(message, Message);
+        const received = rclnodejs.deserializeMessage(buffer, Message);
+        assert.deepStrictEqual(received.data, expected);
+      }
+    }
+  });
+
   const layout = {
     dim: [
       { label: 'height', size: 10, stride: 600 },
