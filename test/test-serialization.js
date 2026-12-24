@@ -76,6 +76,41 @@ describe('rclnodejs publisher test suite', function () {
     assert.deepStrictEqual(values(received), new Float64Array([1, 2]));
   });
 
+  it('preserves the full unsigned byte range in char sequences', function () {
+    const Message = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    const values = Array.from({ length: 256 }, (_, i) => i);
+    const message = new Message({ char_values: values });
+    const received = deserializeMessage(
+      serializeMessage(message, Message),
+      Message
+    );
+    assert.deepStrictEqual(received.char_values, Uint8Array.from(values));
+  });
+
+  it('clears untransferred uint8 and char sequences during raw cleanup', function () {
+    const Message = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    const buffer = serializeMessage(
+      new Message({ uint8_values: [1, 2], char_values: [65, 66] }),
+      Message
+    );
+    const { pkgName, subFolder, interfaceName } = Message.type();
+    const raw = new Message();
+    const storage = raw.toRawROS();
+    const { uint8_values, char_values } = raw.refObject;
+    try {
+      native.deserialize(pkgName, subFolder, interfaceName, buffer, storage);
+      assert.strictEqual(uint8_values.size, 2);
+      assert.strictEqual(char_values.size, 2);
+    } finally {
+      Message.destroyRawROS(raw);
+    }
+    for (const sequence of [uint8_values, char_values]) {
+      assert.ok(ref.isNull(sequence.data));
+      assert.strictEqual(sequence.size, 0);
+      assert.strictEqual(sequence.capacity, 0);
+    }
+  });
+
   it('releases only untransferred numeric sequences after a conversion error', function () {
     const Scan = rclnodejs.require('sensor_msgs/msg/LaserScan');
     const scan = new Scan({ ranges: [1, 2], intensities: [3, 4] });

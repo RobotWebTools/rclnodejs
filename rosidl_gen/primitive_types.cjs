@@ -113,9 +113,8 @@ function finiWStringSequence(sequence) {
   rclnodejs.finiWStringSequence(ref.ref(sequence.ref()));
 }
 
-function finiRosidlBuffer(sequence) {
-  // ROS checks owns_rosidl_buffer, including for buffers with zero capacity.
-  rclnodejs.finiRosidlBuffer(ref.ref(sequence.ref()));
+function finiUInt8Sequence(sequence) {
+  rclnodejs.finiUInt8Sequence(ref.ref(sequence.ref()));
 }
 
 module.exports = {
@@ -149,5 +148,5 @@ module.exports = {
   finiWString,
   finiStringSequence,
   finiWStringSequence,
-  finiRosidlBuffer,
+  finiUInt8Sequence,
 };

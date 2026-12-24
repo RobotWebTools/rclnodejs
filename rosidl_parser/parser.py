@@ -17,8 +17,12 @@ import sys
 from rosidl_adapter import parser
 from json_utils import dumps_for_javascript
 
+def normalize_type(type_name):
+    # ROS interface files use char as an alias for uint8, not native IDL char.
+    return 'uint8' if type_name == 'char' else type_name
+
 def get_json_object_from_base_type_object(base_type_obj):
-     return {'pkgName': base_type_obj.pkg_name, 'type': base_type_obj.type,
+     return {'pkgName': base_type_obj.pkg_name, 'type': normalize_type(base_type_obj.type),
          'stringUpperBound': base_type_obj.string_upper_bound, 'isPrimitiveType': base_type_obj.is_primitive_type()}
 
 def get_json_object_from_type_object(type_obj):
@@ -38,7 +42,7 @@ def get_json_object_from_msg_spec_object(msg_spec_object):
 
     constants = []
     for constant in msg_spec_object.constants:
-        constants.append({'type': constant.type, 'name': constant.name, 'value': constant.value})
+        constants.append({'type': normalize_type(constant.type), 'name': constant.name, 'value': constant.value})
 
     json_obj = {'constants': constants, 'fields': fields, 'baseType': get_json_object_from_base_type_object(msg_spec_object.base_type),
         'msgName': msg_spec_object.msg_name}

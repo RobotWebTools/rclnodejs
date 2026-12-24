@@ -15,10 +15,6 @@
 import assert from 'assert';
 import rclnodejs from '../index.js';
 
-// In IDL mode, .msg 'char' type is mapped to 'uint8' (they are identical in IDL spec)
-const useIDL = process.argv.includes('--idl');
-const CharArrayType = useIDL ? Uint8Array : Int8Array;
-
 describe('Test message which has a fixed array of 36', function () {
   this.timeout(60 * 1000);
 
@@ -182,7 +178,7 @@ describe('Test message which has a fixed array of 36', function () {
     const msg = {
       bool_values: [true, false, true],
       byte_values: Uint8Array.from([127, 125, 100]),
-      char_values: CharArrayType.from([127, 125, 100]),
+      char_values: Uint8Array.from([127, 128, 255]),
       float32_values: Float32Array.from([1.1, 2.2, 3.3]),
       float64_values: Float64Array.from([1.1, 2.2, 3.3]),
       int8_values: Int8Array.from([1, 2, 3]),
@@ -204,7 +200,7 @@ describe('Test message which has a fixed array of 36', function () {
     const expected = {
       bool_values: [true, false, true],
       byte_values: Uint8Array.from([127, 125, 100]),
-      char_values: CharArrayType.from([127, 125, 100]),
+      char_values: Uint8Array.from([127, 128, 255]),
       float32_values: Float32Array.from([1.1, 2.2, 3.3]),
       float64_values: Float64Array.from([1.1, 2.2, 3.3]),
       int8_values: Int8Array.from([1, 2, 3]),
@@ -220,7 +216,7 @@ describe('Test message which has a fixed array of 36', function () {
       defaults_values: [defaultValue, defaultValue, defaultValue],
       bool_values_default: [false, true, false],
       byte_values_default: Uint8Array.from([0, 1, 255]),
-      char_values_default: CharArrayType.from([0, 1, 127]),
+      char_values_default: Uint8Array.from([0, 1, 127]),
       float32_values_default: Float32Array.from([1.125, 0.0, -1.125]),
       float64_values_default: Float64Array.from([3.1415, 0.0, -3.1415]),
       int8_values_default: Int8Array.from([0, 127, -128]),

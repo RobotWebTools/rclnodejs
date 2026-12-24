@@ -117,7 +117,8 @@ function getTypedArrayName(type) {
  * | `float32[]`    | `Float32Array`        |
  * | `float64[]`    | `Float64Array`        |
  * | `byte[]`       | `Uint8Array`          |
- * | `char[]`       | `Int8Array`           |
+ * | `char[]` (ROS) | `Uint8Array`          |
+ * | `char[]` (IDL) | `Int8Array`           |
  */
 const typedArrayType = [
   'int8',
@@ -786,9 +787,10 @@ ${spec.fields
           !field.type.isFixedSizeArray &&
           field.type.isPrimitiveType
         ) {
-          return `    if (refObject.${field.name}.is_rosidl_buffer) {
-      primitiveTypes.finiRosidlBuffer(refObject.${field.name});
-    } else if (refObject.${field.name}.capacity !== 0) {
+          if (field.type.type === 'uint8') {
+            return `    primitiveTypes.finiUInt8Sequence(refObject.${field.name});`;
+          }
+          return `    if (refObject.${field.name}.capacity !== 0) {
       deallocator.freeStructMember(refObject.${field.name}, ${field.type.type}Sequence, 'data');
     }`;
         } else if (field.type.isArray && !field.type.isFixedSizeArray) {
