@@ -801,9 +801,7 @@ ${spec.fields
         } else if (field.type.isArray && !field.type.isFixedSizeArray) {
           return `    if (refObject.${field.name}.size != 0) {
       ${getWrapperNameByType(field.type)}.ArrayType.freeArray(refObject.${field.name});
-      if (!${getWrapperNameByType(field.type)}.ArrayType.useTypedArray) {
-        deallocator.freeStructMember(refObject.${field.name}, ${getWrapperNameByType(field.type)}.refObjectArrayType, 'data');
-      }
+      deallocator.freeStructMember(refObject.${field.name}, ${getWrapperNameByType(field.type)}.refObjectArrayType, 'data');
     }`;
         } else if (
           field.type.isArray &&
@@ -1023,10 +1021,6 @@ ${generateSetter(field)}
 
   static get isROSArray() {
     return true;
-  }
-
-  static get useTypedArray() {
-    return false;
   }
 
   get classType() {
