@@ -106,19 +106,24 @@ function getTypedArrayName(type) {
  * are copied because their data is embedded in the ROS message struct and
  * cannot be freed separately. Borrowed sequences are also copied.
  *
- * | ROS field type | JavaScript TypedArray |
- * | -------------- | --------------------- |
- * | `int8[]`       | `Int8Array`           |
- * | `uint8[]`      | `Uint8Array`          |
- * | `int16[]`      | `Int16Array`          |
- * | `uint16[]`     | `Uint16Array`         |
- * | `int32[]`      | `Int32Array`          |
- * | `uint32[]`     | `Uint32Array`         |
- * | `float32[]`    | `Float32Array`        |
- * | `float64[]`    | `Float64Array`        |
- * | `byte[]`       | `Uint8Array`          |
- * | `char[]` (ROS) | `Uint8Array`          |
- * | `char[]` (IDL) | `Int8Array`           |
+ * In ROS `.msg`, `.srv`, and `.action` files, `char` is an alias for `uint8`.
+ * ROS `char[]` becomes `sequence<uint8>` in the generated `.idl` file, so it
+ * stays unsigned in both generation modes. A `sequence<char>` declared
+ * directly in an `.idl` file maps to `Int8Array` instead.
+ *
+ * | Field type               | JavaScript TypedArray |
+ * | ------------------------ | --------------------- |
+ * | `int8[]`                 | `Int8Array`           |
+ * | `uint8[]`                | `Uint8Array`          |
+ * | `int16[]`                | `Int16Array`          |
+ * | `uint16[]`               | `Uint16Array`         |
+ * | `int32[]`                | `Int32Array`          |
+ * | `uint32[]`               | `Uint32Array`         |
+ * | `float32[]`              | `Float32Array`        |
+ * | `float64[]`              | `Float64Array`        |
+ * | `byte[]`                 | `Uint8Array`          |
+ * | `char[]` (ROS `.msg`)    | `Uint8Array`          |
+ * | `char[]` (native `.idl`) | `Int8Array`           |
  */
 const typedArrayType = [
   'int8',
