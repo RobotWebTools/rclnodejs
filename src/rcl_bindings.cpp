@@ -84,27 +84,27 @@ Napi::Value RemoveROSArgs(const Napi::CallbackInfo& info) {
 }
 
 template <typename Type>
-Napi::Function StringInitializer(Napi::Env env, bool (*init)(Type*)) {
+Napi::Function RosidlInitializer(Napi::Env env, bool (*init)(Type*)) {
   return Napi::Function::New(env, [init](const Napi::CallbackInfo& info) {
     if (!info[0].IsBuffer() ||
         info[0].As<Napi::Buffer<char>>().Length() < sizeof(Type)) {
-      Napi::TypeError::New(info.Env(), "Expected a ROS string buffer")
+      Napi::TypeError::New(info.Env(), "Expected a ROSIDL struct buffer")
           .ThrowAsJavaScriptException();
       return;
     }
     if (!init(info[0].As<Napi::Buffer<Type>>().Data())) {
-      Napi::Error::New(info.Env(), "Failed to initialize ROS string")
+      Napi::Error::New(info.Env(), "Failed to initialize ROSIDL struct")
           .ThrowAsJavaScriptException();
     }
   });
 }
 
 template <typename Type>
-Napi::Function StringFinalizer(Napi::Env env, void (*fini)(Type*)) {
+Napi::Function RosidlFinalizer(Napi::Env env, void (*fini)(Type*)) {
   return Napi::Function::New(env, [fini](const Napi::CallbackInfo& info) {
     if (!info[0].IsBuffer() ||
         info[0].As<Napi::Buffer<char>>().Length() != sizeof(Type*)) {
-      Napi::TypeError::New(info.Env(), "Expected a ROS string pointer")
+      Napi::TypeError::New(info.Env(), "Expected a ROSIDL pointer buffer")
           .ThrowAsJavaScriptException();
       return;
     }
@@ -168,20 +168,20 @@ Napi::Value CreateArrayBufferCleaner(const Napi::CallbackInfo& info) {
 
 Napi::Object InitBindings(Napi::Env env, Napi::Object exports) {
   exports.Set("initString",
-              StringInitializer(env, rosidl_runtime_c__String__init));
+              RosidlInitializer(env, rosidl_runtime_c__String__init));
   exports.Set("initWString",
-              StringInitializer(env, rosidl_runtime_c__U16String__init));
+              RosidlInitializer(env, rosidl_runtime_c__U16String__init));
   exports.Set("finiString",
-              StringFinalizer(env, rosidl_runtime_c__String__fini));
+              RosidlFinalizer(env, rosidl_runtime_c__String__fini));
   exports.Set("finiWString",
-              StringFinalizer(env, rosidl_runtime_c__U16String__fini));
+              RosidlFinalizer(env, rosidl_runtime_c__U16String__fini));
   exports.Set("finiStringSequence",
-              StringFinalizer(env, rosidl_runtime_c__String__Sequence__fini));
+              RosidlFinalizer(env, rosidl_runtime_c__String__Sequence__fini));
   exports.Set(
       "finiWStringSequence",
-      StringFinalizer(env, rosidl_runtime_c__U16String__Sequence__fini));
+      RosidlFinalizer(env, rosidl_runtime_c__U16String__Sequence__fini));
   exports.Set("finiUInt8Sequence",
-              StringFinalizer(env, rosidl_runtime_c__uint8__Sequence__fini));
+              RosidlFinalizer(env, rosidl_runtime_c__uint8__Sequence__fini));
   exports.Set("freeMemeoryAtOffset",
               Napi::Function::New(env, FreeMemeoryAtOffset));
   exports.Set("createArrayBufferFromAddress",
