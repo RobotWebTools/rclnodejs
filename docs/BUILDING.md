@@ -5,7 +5,7 @@
 - **ROS 2:** Humble, Jazzy, Lyrical, or Rolling. Follow the [Linux](https://docs.ros.org/en/lyrical/Installation/Ubuntu-Install-Debians.html) or [Windows](https://docs.ros.org/en/lyrical/Installation/Windows-Install-Binary.html) installation guide for your distro. Use `--merge-install` when building ROS from source.
 - **Node.js:** runtime minimum **20.20.2**. For source development, use **Node 24.11+ in the 24.x line**; the bundler also supports **22.18+ in the 22.x line** and **26+**. Published npm packages already contain the bundles.
 - **npm:** use **11.19.0** for source development to avoid npm 10 dependency-resolution failures. This is not a requirement for installing the published package.
-- **Native build tools:** Python 3 (`python3` on Linux/macOS, `py -3` on Windows) and the [node-gyp prerequisites](https://github.com/nodejs/node-gyp#installation). Python 2 is unsupported. On Windows, use a Visual Studio Native Tools command prompt.
+- **Native build tools:** Python 3 and the [node-gyp prerequisites](https://github.com/nodejs/node-gyp#installation). Python 2 is unsupported. On Windows, use a Visual Studio Native Tools command prompt. The Windows `py` launcher is optional when Python is available in the activated environment or on `PATH`.
 
 ### C++ Toolchain Requirements
 
@@ -48,6 +48,35 @@ npm run build:dist
 `npm install` uses a prebuilt native addon or builds one, then generates ROS interfaces. `build:dist` creates the ESM/CommonJS package entry points in `dist/`. Source examples can run without this bundling step.
 
 To refresh stale interfaces, including caches reused after skipping install hooks, run `npm run generate-messages` with ROS sourced. The command prepares the native addon before generating messages and TypeScript declarations.
+
+### Python selection for interface generation
+
+The ROS interface parser selects and verifies a Python 3 interpreter in this order:
+
+1. `RCLNODEJS_PYTHON`, if set.
+2. `PYTHON`, if set.
+3. The active Pixi/Conda interpreter under `CONDA_PREFIX`.
+4. `python`, then `python3`, on Windows `PATH`; `python3`, then `python`, on Linux/macOS `PATH`.
+5. The `py -3` launcher on Windows.
+
+Explicit overrides must contain only an executable name or path, without added
+quotes or command-line arguments. Paths containing spaces are supported. An
+invalid explicit override is an error, not a reason to silently use a different
+interpreter. The selected interpreter must also be able to import the ROS Python
+modules used by the interface parser; activate ROS/Pixi before installing or
+generating messages.
+
+For example, from an activated Pixi PowerShell session, an override can be
+derived without assuming any installation directory:
+
+```powershell
+$env:RCLNODEJS_PYTHON = python -c "import sys; print(sys.executable)"
+npm.cmd run generate-messages
+```
+
+This setting controls interface generation. Native compilation uses node-gyp's
+separate Python discovery; consult node-gyp's configuration if its interpreter
+also needs to be selected explicitly.
 
 ### Native Addon Lookup
 
