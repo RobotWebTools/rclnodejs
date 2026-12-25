@@ -208,7 +208,13 @@ describe('rclnodejs publisher test suite', function () {
     },
     {
       type: 'std_msgs/msg/Int32MultiArray',
-      value: { data: [42, 0, -7] },
+      value: {
+        layout: {
+          dim: [{ label: 'width', size: 2, stride: 2 }],
+          data_offset: 1,
+        },
+        data: [0, 42, -7],
+      },
     },
     {
       type: 'std_msgs/msg/MultiArrayDimension',
@@ -217,6 +223,13 @@ describe('rclnodejs publisher test suite', function () {
     {
       type: 'geometry_msgs/msg/Point',
       value: { x: 1.5, y: 2.75, z: 3.0 },
+    },
+    {
+      type: 'geometry_msgs/msg/Pose',
+      value: {
+        position: { x: 3.25, y: -2, z: 5 },
+        orientation: { x: 0, y: 1, z: 0, w: 0 },
+      },
     },
   ].forEach((testCase) => {
     it('Test serialize a message of type ' + testCase.type, function () {
@@ -229,14 +242,16 @@ describe('rclnodejs publisher test suite', function () {
 
       const MyMessage = rclnodejs.require(testCase.type);
       const rosMsg = new MyMessage(testCase.value);
+      const expected = rosMsg.toPlainObject();
       const buffer = serializeMessage(rosMsg, MyMessage);
 
       assert(buffer instanceof Buffer);
       const deserializedRosMsg = deserializeMessage(buffer, MyMessage);
-      assert.deepStrictEqual(
-        deserializedRosMsg.toPlainObject(),
-        rosMsg.toPlainObject()
-      );
+      assert.deepStrictEqual(deserializedRosMsg.toPlainObject(), expected);
+
+      // Check the native view before reserialization can refresh stale fields.
+      const copy = MyMessage.createFromRefObject(deserializedRosMsg.refObject);
+      assert.deepStrictEqual(copy.toPlainObject(), expected);
     });
   });
 });

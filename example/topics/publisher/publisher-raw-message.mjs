@@ -17,21 +17,21 @@
 
 import rclnodejs from '../../../index.js';
 
-try {
-  await rclnodejs.init();
-  const node = rclnodejs.createNode('publisher_message_example_node');
+await rclnodejs.init();
 
-  // We have to make sure the message type of publisher and subscription is
-  // the same, although it seems meaningless when sending raw messages.
-  const publisher = node.createPublisher('test_msgs/msg/BasicTypes', 'chatter');
-  let count = 0;
+const node = rclnodejs.createNode('publisher_message_example_node');
+const Pose = rclnodejs.require('geometry_msgs/msg/Pose');
+const publisher = node.createPublisher(Pose, 'chatter');
 
-  setInterval(function () {
-    publisher.publish(Buffer.from('Hello ROS World'));
-    console.log(`Publish ${++count} messages.`);
-  }, 1000);
+let x = 0;
+setInterval(() => {
+  const pose = new Pose({
+    position: { x: ++x, y: 2, z: 3 },
+    orientation: { x: 0, y: 1, z: 0, w: 0 },
+  });
+  const buffer = rclnodejs.serializeMessage(pose, Pose);
+  publisher.publish(buffer);
+  console.log(`Published ${buffer.length} bytes:`, pose.toPlainObject());
+}, 1000);
 
-  rclnodejs.spin(node);
-} catch (e) {
-  console.log(e);
-}
+rclnodejs.spin(node);

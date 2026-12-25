@@ -31,9 +31,9 @@ Run one publisher and its matching subscriber. Each filename links to the source
 | QoS settings | [QoS publisher](publisher/publisher-qos-example.mjs) | [QoS subscriber](subscriber/subscription-qos-example.mjs) |
 | Raw buffers | [Raw publisher](publisher/publisher-raw-message.mjs) | [Raw subscriber](subscriber/subscription-raw-message.mjs) |
 
-Install the corresponding interface packages before generating messages: `std_msgs`, `sensor_msgs`, or `test_msgs`. Content filtering also needs a supporting RMW implementation; see the [content-filtering guide](../../tutorials/content-filtering-subscription.md).
+Install the corresponding interface packages before generating messages: `std_msgs`, `sensor_msgs`, or `geometry_msgs`. Content filtering also needs a supporting RMW implementation; see the [content-filtering guide](../../tutorials/content-filtering-subscription.md).
 
-The raw-buffer pair uses the same declared ROS type on both ends. It does not show how to construct a valid serialized message for an ordinary typed ROS subscriber.
+The raw publisher uses `serializeMessage()` to encode a `geometry_msgs/msg/Pose` and publishes the resulting `Buffer` on `/chatter`. The subscriber uses `{ isRaw: true }` to receive the buffer and `deserializeMessage()` with the same message type to read the position and orientation.
 
 ## More Examples
 
