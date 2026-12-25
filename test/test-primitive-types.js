@@ -14,8 +14,45 @@
 
 import assert from 'assert';
 import primitiveTypes from '../rosidl_gen/primitive_types.cjs';
+import ref from '../third_party/ref-napi/index.js';
 
 describe('rosidl_gen primitive_types', function () {
+  for (const [name, encoding, width] of [
+    ['String', 'utf8', 1],
+    ['WString', 'utf16le', 2],
+  ]) {
+    it(`stores and reads ${name} by its code unit count`, function () {
+      const create = primitiveTypes[`create${name}`];
+      const read = primitiveTypes[`read${name}`];
+      for (const value of ['', 'A\0B', '\u00e9\u4e2d', '\u{1d11e}']) {
+        const str = create(value);
+        const bytes = Buffer.byteLength(value, encoding);
+        assert.strictEqual(str.size, bytes / width);
+        assert.strictEqual(str.capacity, str.size + 1);
+        const data = ref.readPointer(str.ref(), 0, bytes + width);
+        assert.strictEqual(data.readUInt8(bytes), 0);
+        if (width === 2) assert.strictEqual(data.readUInt8(bytes + 1), 0);
+        assert.strictEqual(read(str), value);
+      }
+      assert.throws(() => create(123), TypeError);
+    });
+
+    it(`initializes and releases ROS-owned ${name} storage`, function () {
+      const Type = primitiveTypes[name.toLowerCase()];
+      const str = new Type();
+      primitiveTypes[`init${name}`](str.ref(), true);
+      try {
+        assert.strictEqual(str.size, 0);
+        assert.strictEqual(str.capacity, 1);
+        assert.ok(!ref.isNull(ref.readPointer(str.ref(), 0, width)));
+      } finally {
+        primitiveTypes[`fini${name}`](str);
+      }
+      assert.strictEqual(str.capacity, 0);
+      assert.ok(ref.isNull(ref.readPointer(str.ref(), 0, 0)));
+    });
+  }
+
   describe('initString(str, own=true)', function () {
     it('should throw TypeError when str is a number', function () {
       assert.throws(

@@ -16,6 +16,7 @@ import assert from 'assert';
 import deepEqual from 'deep-equal';
 import rclnodejs from '../index.js';
 import translator from '../rosidl_gen/message_translator.cjs';
+import ref from '../third_party/ref-napi/index.js';
 import * as arrayGen from './array_generator.js';
 import { isTypedArray } from './utils.js';
 
@@ -28,6 +29,129 @@ describe('rclnodejs message communication', function () {
 
   after(function () {
     rclnodejs.shutdown();
+  });
+
+  it('rejects opaque ROSIDL buffers and finalizes their ownership flags', function () {
+    const { DistroUtils } = rclnodejs;
+    if (DistroUtils.getDistroId() < DistroUtils.DistroId.LYRICAL) {
+      this.skip();
+    }
+    const Message = rclnodejs.require('std_msgs/msg/UInt8MultiArray');
+    const bytes = Buffer.from([12, 34, 255]);
+    for (const owned of [false, true]) {
+      const raw = new Message();
+      raw.toRawROS();
+      const sequence = raw.refObject.data;
+      sequence.data = owned ? null : bytes;
+      sequence.size = owned ? 0 : bytes.length;
+      sequence.is_rosidl_buffer = true;
+      sequence.owns_rosidl_buffer = owned;
+      try {
+        assert.throws(
+          () => new Message().deserialize(raw.refObject),
+          /ROSIDL buffer-backed sequences are not supported/
+        );
+        assert.throws(
+          () => Message.createFromRefObject(raw.refObject),
+          /ROSIDL buffer-backed sequences are not supported/
+        );
+      } finally {
+        Message.destroyRawROS(raw);
+      }
+      assert.ok(ref.isNull(sequence.data));
+      assert.strictEqual(sequence.size, 0);
+      assert.strictEqual(sequence.capacity, 0);
+      assert.strictEqual(sequence.is_rosidl_buffer, false);
+      assert.strictEqual(sequence.owns_rosidl_buffer, false);
+    }
+    assert.deepStrictEqual(bytes, Buffer.from([12, 34, 255]));
+  });
+
+  it('rejects message objects in primitive boolean arrays', function () {
+    const Sequences = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    assert.throws(
+      () => new Sequences({ bool_values: [{ data: false }] }),
+      TypeError
+    );
+
+    const message = new Sequences({ bool_values: [false, true] });
+    assert.throws(
+      () => (message.bool_values = [true, { data: false }]),
+      TypeError
+    );
+    assert.deepStrictEqual(message.bool_values, [false, true]);
+  });
+
+  it('serializes typed arrays as boolean sequences', function () {
+    for (const name of ['BoundedSequences', 'UnboundedSequences']) {
+      const Message = rclnodejs.require(`test_msgs/msg/${name}`);
+      const message = new Message({ bool_values: new Uint8Array([0, 1, 0]) });
+      message.serialize();
+
+      const { data, size } = message.refObject.bool_values;
+      assert.strictEqual(size, 3);
+      assert.ok(!ref.isNull(data.buffer), name);
+      data.length = size;
+      assert.deepStrictEqual(Array.from(data), [false, true, false]);
+    }
+  });
+
+  it('checks boolean arrays mutated before serialization', function () {
+    for (const name of ['Arrays', 'BoundedSequences', 'UnboundedSequences']) {
+      const Message = rclnodejs.require(`test_msgs/msg/${name}`);
+      const message = new Message({ bool_values: [false, true, false] });
+      message.bool_values[0] = { data: false };
+      assert.throws(() => message.serialize(), TypeError);
+    }
+  });
+
+  it('requires message objects when filling named arrays', function () {
+    for (const [name, value] of [
+      ['Bool', false],
+      ['Int32', 42],
+    ]) {
+      const Message = rclnodejs.require(`std_msgs/msg/${name}`);
+      const array = new Message.ArrayType();
+      array.fill([{ data: value }]);
+      assert.throws(() => array.fill([value]), TypeError);
+      assert.deepStrictEqual(array.toPlainObject(), [{ data: value }]);
+    }
+  });
+
+  it('rejects message objects in primitive numeric arrays', function () {
+    const Int32MultiArray = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    assert.throws(
+      () => new Int32MultiArray({ data: [{ data: 42 }] }),
+      TypeError
+    );
+
+    const data = new Int32Array([42, 0]);
+    const message = new Int32MultiArray({ data });
+    assert.throws(() => (message.data = [1, { data: 2 }]), TypeError);
+    assert.strictEqual(message.data, data);
+
+    message.data = ['42', false];
+    assert.deepStrictEqual(message.data, new Int32Array([42, 0]));
+  });
+
+  it('converts mismatched typed arrays before copying or serializing', function () {
+    const Message = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    const expected = new Int32Array([10, 20]);
+    for (const input of [
+      new Float32Array(expected),
+      new Uint8Array(expected),
+    ]) {
+      const original = new Message({ data: input });
+      assert.deepStrictEqual(original.data, expected);
+      const copy = new Message();
+      copy.copy(original);
+
+      for (const message of [original, new Message(original), copy]) {
+        const buffer = rclnodejs.serializeMessage(message, Message);
+        const received = rclnodejs.deserializeMessage(buffer, Message);
+        assert.deepStrictEqual(received.data, expected);
+      }
+    }
   });
 
   const layout = {

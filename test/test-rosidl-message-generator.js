@@ -143,6 +143,40 @@ describe('ROSIDL Node.js message generator test suite', function () {
     assert.equal(msg.data, '123570');
   });
 
+  it('distinguishes String and WString wrappers by their data field', function () {
+    const generateMessage = require('../rosidl_gen/templates/message-template.cjs');
+    const StringMessage = rclnodejs.require('std_msgs/msg/String');
+    const WStringMessage = rclnodejs.require('example_interfaces/msg/WString');
+    assert.strictEqual(StringMessage.isPrimitive(), true);
+    assert.strictEqual(WStringMessage.isPrimitive(), true);
+
+    const spec = {
+      ...StringMessage.ROSMessageDef,
+      fields: WStringMessage.ROSMessageDef.fields,
+    };
+    const source = generateMessage({
+      spec,
+      messageInfo: StringMessage.type(),
+      json: JSON.stringify(spec),
+    });
+    assert.match(source, /data: primitiveTypes\.wstring,/);
+    assert.match(source, /static isPrimitive\(\)\s*\{\s*return false;/);
+  });
+
+  it('does not import std_msgs/String for a primitive string field', function () {
+    const generateMessage = require('../rosidl_gen/templates/message-template.cjs');
+    const Header = rclnodejs.require('std_msgs/msg/Header');
+    const spec = Header.ROSMessageDef;
+    const source = generateMessage({
+      spec,
+      messageInfo: Header.type(),
+      json: JSON.stringify(spec),
+    });
+    assert.doesNotMatch(source, /std_msgs__msg__String\.js/);
+    const header = new Header({ frame_id: 'map' });
+    assert.strictEqual(header.frame_id, 'map');
+  });
+
   it('Testing message with all-primitive members - ColorRGBA', function () {
     let ColorRGBA = rclnodejs.require('std_msgs').msg.ColorRGBA;
     let msg = new ColorRGBA();
@@ -257,43 +291,47 @@ describe('ROSIDL Node.js message generator test suite', function () {
     assert.equal(copy.position.z, 78901.125);
   });
 
+  it('handles int32 arrays without importing std_msgs/Int32', function () {
+    const generateMessage = require('../rosidl_gen/templates/message-template.cjs');
+    const Message = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    const spec = Message.ROSMessageDef;
+    const source = generateMessage({
+      spec,
+      messageInfo: Message.type(),
+      json: JSON.stringify(spec),
+    });
+    assert.doesNotMatch(source, /std_msgs__msg__Int32\.js/);
+
+    const message = new Message({ data: [42, 100] });
+    assert.deepStrictEqual(message.data, new Int32Array([42, 100]));
+    assert.deepStrictEqual(message.toPlainObject(false).data, [42, 100]);
+
+    const copy = new Message();
+    copy.deserialize(message.refObject);
+    copy.data[0] = 99;
+    assert.strictEqual(message.data[0], 42);
+    assert.strictEqual(copy.data[1], 100);
+  });
+
   it('Testing array - Int32', function () {
-    let Int32 = rclnodejs.require('std_msgs').msg.Int32;
-    let array = new Int32.ArrayType(5);
+    const Int32 = rclnodejs.require('std_msgs/msg/Int32');
+    const array = new Int32.ArrayType(2);
+    assert.ok(array.data[0] instanceof Int32);
+    assert.strictEqual(array.data[2], undefined);
+    assert.strictEqual(array.classType.elementType, Int32);
+    array.fill([{ data: 42 }, new Int32({ data: 100 })]);
 
-    assert(array.data instanceof Int32Array);
-    assert(typeof array.data[5] === 'undefined'); // No such index
-    assert.equal(array.size, 5);
-    assert.equal(array.capacity, 5);
+    const copy = Int32.createArray();
+    assert.ok(copy instanceof Int32.ArrayType);
+    copy.copy(array);
+    copy.data[0].data = 99;
+    assert.deepStrictEqual(copy.toPlainObject(), [{ data: 99 }, { data: 100 }]);
+    assert.strictEqual(array.data[0].data, 42);
 
-    // Assignment of message.data
-    const int32Data = [153, 26, 777, 666, 999];
-    for (let i = 0; i < int32Data.length; ++i) {
-      array.data[i] = int32Data[i];
-      assert.equal(array.data[i], int32Data[i]); // Verifying
-    }
-
-    // Array deep copy
-    let array2 = new Int32.ArrayType();
-    array2.copy(array);
-    for (let i = 0; i < int32Data.length; ++i) {
-      assert.equal(array2.data[i], int32Data[i]);
-    }
-
-    // Change array2
-    for (let i = 0; i < array2.length; ++i) {
-      array2.data[i] = 0;
-    }
-
-    // Values in array1 are NOT changed
-    for (let i = 0; i < array.length; ++i) {
-      assert.equal(array.data[i], int32Data[i]); // Verifying
-    }
-
-    // Resize
     array.size = 6;
-    assert.equal(array.size, 6);
-    assert.equal(array.capacity, 6);
+    assert.strictEqual(array.size, 6);
+    assert.strictEqual(array.capacity, 6);
+    assert.ok(array.data[5] instanceof Int32);
   });
 
   it('Generate message at runtime', function () {

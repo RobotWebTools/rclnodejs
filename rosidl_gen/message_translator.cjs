@@ -18,41 +18,62 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
+function assertNoObjectElements(values) {
+  if (
+    Array.isArray(values) &&
+    values.some((value) => typeof value === 'object')
+  ) {
+    throw new TypeError('Expected an array of primitive values');
+  }
+}
+
+/**
+ * Copies matching fields from obj into msg. Nested plain objects are copied
+ * recursively. The generated setter copies matching ROS message instances.
+ * Unknown fields are ignored. Omitted fields retain their current values.
+ *
+ * @param {Object} msg - Destination ROS message instance, updated in place.
+ * @param {Object} obj - Plain JavaScript object keyed by ROS field name.
+ *   Each field can hold a primitive, an array, a TypedArray, a plain object,
+ *   or a ROS message instance of the declared field type.
+ *
+ * @example
+ * const value = new ParameterValue({ type: 4, string_value: 'map' });
+ * const obj = { name: 'frame', value };
+ * const msg = new Parameter(obj);
+ * console.log(msg.value.string_value); // 'map'
+ */
 function copyMsgObject(msg, obj) {
+  // Only objects can supply message fields to copy.
   if (typeof obj === 'object') {
     for (let i in obj) {
       if (msg.hasMember(i)) {
-        const type = typeof obj[i];
+        const value = obj[i];
+        const type = typeof value;
         if (
           type === 'string' ||
           type === 'number' ||
           type === 'boolean' ||
-          type === 'bigint'
+          type === 'bigint' ||
+          Array.isArray(value) ||
+          isTypedArray(value)
         ) {
-          // A primitive-type value
-          msg[i] = obj[i];
-        } else if (Array.isArray(obj[i]) || isTypedArray(obj[i])) {
-          // It's an array
-          if (typeof obj[i][0] === 'object') {
-            // It's an array of objects: converting to ROS message objects
-            // 1. Extract the element-type first
-            // 2. Build the array by translate every elements
-            let msgArray = [];
-            obj[i].forEach((o) => {
-              msgArray.push(toROSMessage(msg[i].classType.elementType, o));
-            });
-            // 3. Assign
-            msg[i] = msgArray;
-          } else {
-            // It's an array of primitive-type elements or an empty array
-            msg[i] = obj[i];
-          }
+          // The generated setter handles primitive values and converts array
+          // elements according to the ROS field type.
+          msg[i] = value;
         } else {
-          // Proceed further of this object
-          copyMsgObject(msg[i], obj[i]);
+          const field = msg[i];
+          if (field?.hasMember && value instanceof field.constructor) {
+            // Use the setter to copy a matching ROS message. Its field getters
+            // are not enumerable, so a for...in loop would miss them.
+            msg[i] = value;
+          } else {
+            // Copy plain object fields into the existing nested message.
+            copyMsgObject(field, value);
+          }
         }
       } else {
-        // Extra fields in obj (but not in msg)
+        // Ignore input properties not declared by the ROS message.
       }
     } // for
   }
@@ -80,8 +101,8 @@ function toPlainObject(message, enableTypedArray = true) {
       if (def.fields[i].type.isPrimitiveType) {
         if (
           def.fields[i].type.isArray &&
-          message._wrapperFields[name].constructor.useTypedArray &&
-          !enableTypedArray
+          !enableTypedArray &&
+          isTypedArray(message[name])
         ) {
           obj[name] = Array.from(message[name]);
         } else {
@@ -90,15 +111,11 @@ function toPlainObject(message, enableTypedArray = true) {
           // TODO(Kenny): make sure Int64 & Uint64 type can be copied here
           obj[name] = message[name];
         }
-      } else if (
-        def.fields[i].type.isArray &&
-        def.fields[i].type.type === 'Constants'
-      ) {
-        // For a constants array, because its field is empty we just return an empty array here.
-        obj[name] = [];
       } else {
-        // Proceed further
-        obj[name] = toPlainObject(message[name], enableTypedArray);
+        const value = message[name];
+        obj[name] = Array.isArray(value)
+          ? value
+          : toPlainObject(value, enableTypedArray);
       }
     }
     return obj;
@@ -126,6 +143,7 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
+  assertNoObjectElements,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,

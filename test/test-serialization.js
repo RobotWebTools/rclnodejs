@@ -13,15 +13,208 @@
 // limitations under the License.
 
 import assert from 'assert';
+import sinon from 'sinon';
 import rclnodejs from '../index.js';
+import native from '../lib/native_loader.js';
+import deallocator from '../rosidl_gen/deallocator.cjs';
+import ref from '../third_party/ref-napi/index.js';
 
 const { serializeMessage, deserializeMessage } = rclnodejs;
 
 describe('rclnodejs publisher test suite', function () {
+  it('rebinds copied sequence pointers to the destination storage', function () {
+    const Message = rclnodejs.require('trajectory_msgs/msg/JointTrajectory');
+    const original = new Message({ points: [{ positions: [1, 2] }] });
+    const fromRaw = Message.createFromRefObject(original.refObject);
+    const copy = new Message();
+    copy.copy(original);
+    const source = original.refObject.points.data;
+    for (const message of [fromRaw, copy]) {
+      const points = message.refObject.points.data;
+      assert.ok(!ref.isNull(points.buffer));
+      assert.notStrictEqual(
+        points.buffer.hexAddress(),
+        source.buffer.hexAddress()
+      );
+      assert.notStrictEqual(
+        points[0].positions.data.hexAddress(),
+        source[0].positions.data.hexAddress()
+      );
+      assert.deepStrictEqual(
+        Message.createFromRefObject(message.refObject).toPlainObject(),
+        original.toPlainObject()
+      );
+    }
+  });
+
+  it('transfers a nested numeric sequence only once', function () {
+    const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
+    const message = new Event({
+      new_parameters: [{ value: { double_array_value: [1, 2] } }],
+    });
+    const buffer = serializeMessage(message, Event);
+    const raw = new Event();
+    const received = new Event();
+    const { pkgName, subFolder, interfaceName } = Event.type();
+    const values = (event) =>
+      event.new_parameters.data[0].value.double_array_value;
+    const storage = raw.toRawROS();
+    try {
+      native.deserialize(pkgName, subFolder, interfaceName, buffer, storage);
+      received.deserialize(raw.refObject);
+      const sequence = values(raw.refObject);
+      assert.ok(ref.isNull(sequence.data));
+      assert.strictEqual(sequence.size, 0);
+      assert.strictEqual(sequence.capacity, 0);
+
+      const second = new Event();
+      second.deserialize(raw.refObject);
+      assert.strictEqual(values(second).length, 0);
+    } finally {
+      Event.destroyRawROS(raw);
+    }
+    assert.deepStrictEqual(values(received), new Float64Array([1, 2]));
+  });
+
+  it('preserves the full unsigned byte range in char sequences', function () {
+    const Message = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    const values = Array.from({ length: 256 }, (_, i) => i);
+    const message = new Message({ char_values: values });
+    const received = deserializeMessage(
+      serializeMessage(message, Message),
+      Message
+    );
+    assert.deepStrictEqual(received.char_values, Uint8Array.from(values));
+  });
+
+  it('clears untransferred uint8 and char sequences during raw cleanup', function () {
+    const Message = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    const buffer = serializeMessage(
+      new Message({ uint8_values: [1, 2], char_values: [65, 66] }),
+      Message
+    );
+    const { pkgName, subFolder, interfaceName } = Message.type();
+    const raw = new Message();
+    const storage = raw.toRawROS();
+    const { uint8_values, char_values } = raw.refObject;
+    try {
+      native.deserialize(pkgName, subFolder, interfaceName, buffer, storage);
+      assert.strictEqual(uint8_values.size, 2);
+      assert.strictEqual(char_values.size, 2);
+    } finally {
+      Message.destroyRawROS(raw);
+    }
+    for (const sequence of [uint8_values, char_values]) {
+      assert.ok(ref.isNull(sequence.data));
+      assert.strictEqual(sequence.size, 0);
+      assert.strictEqual(sequence.capacity, 0);
+    }
+  });
+
+  it('releases only untransferred numeric sequences after a conversion error', function () {
+    const Scan = rclnodejs.require('sensor_msgs/msg/LaserScan');
+    const scan = new Scan({ ranges: [1, 2], intensities: [3, 4] });
+    const buffer = serializeMessage(scan, Scan);
+    const sandbox = sinon.createSandbox();
+    const error = new Error('conversion failed');
+    try {
+      const transfer = sandbox.stub(native, 'createArrayBufferFromAddress');
+      transfer.callThrough();
+      transfer.onSecondCall().throws(error);
+      const release = deallocator.freeStructMember;
+      const free = sandbox
+        .stub(deallocator, 'freeStructMember')
+        .callsFake((sequence, type, name) => {
+          assert.strictEqual(
+            sequence.data.hexAddress(),
+            transfer.secondCall.args[0]
+          );
+          release(sequence, type, name);
+        });
+
+      assert.throws(
+        () => deserializeMessage(buffer, Scan),
+        (err) => err === error
+      );
+      assert.strictEqual(transfer.callCount, 2);
+      assert.strictEqual(free.callCount, 1);
+    } finally {
+      sandbox.restore();
+    }
+  });
+
+  it('rechecks fixed and bounded string array lengths before writing', function () {
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const fixed = new Arrays();
+    assert.deepStrictEqual(fixed.string_values, ['', '', '']);
+    fixed.string_values.pop();
+    assert.throws(() => fixed.serialize(), RangeError);
+
+    const Bounded = rclnodejs.require('test_msgs/msg/BoundedSequences');
+    const bounded = new Bounded({ string_values: ['a', 'b', 'c'] });
+    bounded.string_values.push('d');
+    assert.throws(() => bounded.serialize(), RangeError);
+  });
+
+  it('validates wide string arrays after in-place edits', function () {
+    const Message = rclnodejs.require('test_msgs/msg/WStrings');
+    const message = new Message();
+    message.array_of_wstrings.pop();
+    assert.throws(() => message.serialize(), RangeError);
+    message.array_of_wstrings.push('');
+    message.bounded_sequence_of_wstrings.push('a', 'b', 'c', 'd');
+    assert.throws(() => message.serialize(), RangeError);
+    message.bounded_sequence_of_wstrings.pop();
+    message.unbounded_sequence_of_wstrings.length = 1;
+    assert.throws(() => message.serialize(), TypeError);
+  });
+
+  it('round-trips wide string defaults, arrays and sequences', function () {
+    const Message = rclnodejs.require('test_msgs/msg/WStrings');
+    const values = ['', '\u4e2d', 'A\u{1d11e}B'];
+    const message = new Message({
+      wstring_value: values[2],
+      array_of_wstrings: values,
+      bounded_sequence_of_wstrings: values,
+      unbounded_sequence_of_wstrings: [...values, 'last'],
+    });
+    assert.strictEqual(
+      message.wstring_value_default2,
+      'Hell\u00f6 w\u00f6rld!'
+    );
+    const expected = message.toPlainObject();
+    const received = deserializeMessage(
+      serializeMessage(message, Message),
+      Message
+    );
+    assert.deepStrictEqual(received.toPlainObject(), expected);
+    const copy = Message.createFromRefObject(received.refObject);
+    assert.deepStrictEqual(copy.toPlainObject(), expected);
+    const buffer = serializeMessage(received, Message);
+    assert.deepStrictEqual(
+      deserializeMessage(buffer, Message).toPlainObject(),
+      expected
+    );
+  });
+
   [
     {
       type: 'std_msgs/msg/String',
-      value: 'Hello ROS 2.0 Serialization!',
+      value: 'Hello ROS 2.0 Serialization! \u4e2d\u{1d11e}',
+    },
+    {
+      type: 'example_interfaces/msg/WString',
+      value: 'A\u{1d11e}\u4e2d',
+    },
+    {
+      type: 'std_msgs/msg/Int32MultiArray',
+      value: {
+        layout: {
+          dim: [{ label: 'width', size: 2, stride: 2 }],
+          data_offset: 1,
+        },
+        data: [0, 42, -7],
+      },
     },
     {
       type: 'std_msgs/msg/MultiArrayDimension',
@@ -30,6 +223,13 @@ describe('rclnodejs publisher test suite', function () {
     {
       type: 'geometry_msgs/msg/Point',
       value: { x: 1.5, y: 2.75, z: 3.0 },
+    },
+    {
+      type: 'geometry_msgs/msg/Pose',
+      value: {
+        position: { x: 3.25, y: -2, z: 5 },
+        orientation: { x: 0, y: 1, z: 0, w: 0 },
+      },
     },
   ].forEach((testCase) => {
     it('Test serialize a message of type ' + testCase.type, function () {
@@ -42,14 +242,16 @@ describe('rclnodejs publisher test suite', function () {
 
       const MyMessage = rclnodejs.require(testCase.type);
       const rosMsg = new MyMessage(testCase.value);
+      const expected = rosMsg.toPlainObject();
       const buffer = serializeMessage(rosMsg, MyMessage);
 
       assert(buffer instanceof Buffer);
       const deserializedRosMsg = deserializeMessage(buffer, MyMessage);
-      assert.deepStrictEqual(
-        deserializedRosMsg.toPlainObject(),
-        rosMsg.toPlainObject()
-      );
+      assert.deepStrictEqual(deserializedRosMsg.toPlainObject(), expected);
+
+      // Check the native view before reserialization can refresh stale fields.
+      const copy = MyMessage.createFromRefObject(deserializedRosMsg.refObject);
+      assert.deepStrictEqual(copy.toPlainObject(), expected);
     });
   });
 });
