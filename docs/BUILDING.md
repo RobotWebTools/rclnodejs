@@ -51,15 +51,15 @@ To refresh stale interfaces, including caches reused after skipping install hook
 
 ### Python selection for interface generation
 
-The ROS interface parser selects and verifies a Python 3 interpreter in this order:
+On Linux and macOS, the ROS interface parser uses `python3` without probing or checking overrides. On Windows, it selects and verifies a Python 3 interpreter in this order:
 
 1. `RCLNODEJS_PYTHON`, if set.
 2. `PYTHON`, if set.
-3. The active Pixi/Conda interpreter under `CONDA_PREFIX`.
-4. `python`, then `python3`, on Windows `PATH`; `python3`, then `python`, on Linux/macOS `PATH`.
-5. The `py -3` launcher on Windows.
+3. The active Pixi/Conda interpreter at `%CONDA_PREFIX%\python.exe`.
+4. `python`, then `python3`, on `PATH`.
+5. The `py -3` launcher.
 
-Explicit overrides must contain only an executable name or path, without added
+Windows explicit overrides must contain only an executable name or path, without added
 quotes or command-line arguments. Paths containing spaces are supported. An
 invalid explicit override is an error, not a reason to silently use a different
 interpreter. The selected interpreter must also be able to import the ROS Python

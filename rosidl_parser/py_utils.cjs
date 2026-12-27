@@ -30,41 +30,39 @@ function isPython3(executable, args) {
 module.exports = {
   /**
    * Get the Python 3 executable and arguments for *child_process.execFile*.
+   * Non-Windows platforms use python3 without probing. Windows checks explicit
+   * overrides, the active Pixi/Conda environment, PATH, then the py -3 launcher.
+   * Invalid explicit overrides raise an error without falling back.
    * @return {[string, string[]]} A command to execute directly and additional arguments as an array.
    */
   getPythonExecutable() {
-    for (const variable of ['RCLNODEJS_PYTHON', 'PYTHON']) {
-      const executable = process.env[variable];
-      if (!executable) continue;
-      if (isPython3(executable, [])) return [executable, []];
-      throw new Error(
-        `Cannot run Python 3 using ${variable}=${JSON.stringify(executable)}. ` +
-          'Set it to a Python 3 executable, without quotes or arguments.'
-      );
+    if (os.type() !== 'Windows_NT') {
+      return ['python3', []];
     }
 
-    const windows = os.type() === 'Windows_NT';
-    const candidates = [];
-    if (process.env.CONDA_PREFIX) {
-      const executable = windows
-        ? path.win32.join(process.env.CONDA_PREFIX, 'python.exe')
-        : path.posix.join(process.env.CONDA_PREFIX, 'bin', 'python3');
-      candidates.push([executable, []]);
-    }
-    candidates.push(
-      ...(windows
-        ? [
-            ['python', []],
-            ['python3', []],
-            ['py', ['-3']],
-          ]
-        : [
-            ['python3', []],
-            ['python', []],
-          ])
+    const override = ['RCLNODEJS_PYTHON', 'PYTHON'].find(
+      (variable) => process.env[variable]
     );
+    const candidates = [];
+    if (override) {
+      candidates.push([process.env[override], []]);
+    } else {
+      if (process.env.CONDA_PREFIX) {
+        candidates.push([
+          path.win32.join(process.env.CONDA_PREFIX, 'python.exe'),
+          [],
+        ]);
+      }
+      candidates.push(['python', []], ['python3', []], ['py', ['-3']]);
+    }
     for (const [executable, args] of candidates) {
       if (isPython3(executable, args)) return [executable, args];
+    }
+    if (override) {
+      throw new Error(
+        `Cannot run Python 3 using ${override}=${JSON.stringify(process.env[override])}. ` +
+          'Set it to a Python 3 executable, without quotes or arguments.'
+      );
     }
     throw new Error(
       'Could not find Python 3. Activate your ROS/Pixi environment or set ' +

@@ -72,14 +72,6 @@ describe('ROS interface generator Python discovery', function () {
     assert.equal(probe.callCount, 1);
   });
 
-  it('uses an active POSIX Conda interpreter before system Python', function () {
-    os.type.returns('Linux');
-    process.env.CONDA_PREFIX = '/opt/ros environment';
-    const executable = '/opt/ros environment/bin/python3';
-    available(executable);
-    assert.deepEqual(pyUtils.getPythonExecutable(), [executable, []]);
-  });
-
   it('finds Python on Windows PATH when no launcher is installed', function () {
     available('python');
     assert.deepEqual(pyUtils.getPythonExecutable(), ['python', []]);
@@ -96,13 +88,16 @@ describe('ROS interface generator Python discovery', function () {
     assert.deepEqual(pyUtils.getPythonExecutable(), ['py', ['-3']]);
   });
 
-  it('keeps python3 first on Linux and macOS', function () {
-    for (const platform of ['Linux', 'Darwin']) {
+  for (const platform of ['Linux', 'Darwin']) {
+    it(`uses python3 on ${platform} without probing or checking overrides`, function () {
       os.type.returns(platform);
-      available('python3');
+      process.env.RCLNODEJS_PYTHON = 'missing-python';
+      process.env.PYTHON = 'another-python';
+      process.env.CONDA_PREFIX = '/opt/ros environment';
       assert.deepEqual(pyUtils.getPythonExecutable(), ['python3', []]);
-    }
-  });
+      assert.equal(probe.callCount, 0);
+    });
+  }
 
   it('rejects an explicit interpreter that is not Python 3', function () {
     process.env.RCLNODEJS_PYTHON = 'python2';
