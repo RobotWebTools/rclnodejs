@@ -455,7 +455,7 @@ ${spec.fields
         : '[]';
       return `    this._${field.name}Array = ${initial};`;
     } else if (field.type.isArray) {
-      const size = field.type.isFixedSizeArray ? field.type.arraySize : '';
+      const size = field.type.isFixedSizeArray ? field.type.arraySize : 0;
       return `    this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}.ArrayType(${size});`;
     } else if (!field.type.isPrimitiveType) {
       return `    this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}();`;
