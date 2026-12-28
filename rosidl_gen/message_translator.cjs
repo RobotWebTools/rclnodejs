@@ -36,6 +36,7 @@ function assertNoObjectElements(values) {
  * @param {Object} obj - Plain JavaScript object keyed by ROS field name.
  *   Each field can hold a primitive, an array, a TypedArray, a plain object,
  *   or a ROS message instance of the declared field type.
+ * @throws {TypeError} If a nested ROS message has the wrong type.
  *
  * @example
  * const value = new ParameterValue({ type: 4, string_value: 'map' });
@@ -67,6 +68,8 @@ function copyMsgObject(msg, obj) {
             // Use the setter to copy a matching ROS message. Its field getters
             // are not enumerable, so a for...in loop would miss them.
             msg[i] = value;
+          } else if (value?.constructor?.ROSMessageDef) {
+            throw new TypeError(`Unexpected ROS message type for field '${i}'`);
           } else {
             // Copy plain object fields into the existing nested message.
             copyMsgObject(field, value);

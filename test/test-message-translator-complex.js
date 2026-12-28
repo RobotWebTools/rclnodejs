@@ -40,6 +40,21 @@ describe('Rclnodejs message translation: complex types', function () {
     assert.strictEqual(value.string_value, 'map');
   });
 
+  it('rejects a mismatched nested ROS message but ignores unknown plain fields', function () {
+    const Parameter = rclnodejs.require('rcl_interfaces/msg/Parameter');
+    const StringMsg = rclnodejs.require('std_msgs/msg/String');
+    const value = new StringMsg({ data: 'map' });
+
+    assert.throws(() => new Parameter({ name: 'frame', value }), {
+      name: 'TypeError',
+      message: /Unexpected ROS message type for field 'value'/,
+    });
+
+    const plain = { type: 4, string_value: 'map', data: 'ignored' };
+    const parameter = new Parameter({ name: 'frame', value: plain });
+    assert.strictEqual(parameter.value.string_value, 'map');
+  });
+
   it('copies nested arrays when message entries share plain input', function () {
     const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
     const value = {
