@@ -366,7 +366,7 @@ ${
       write = 'sequence.data = values;';
     }
     return `    {
-      const values = own ? [] : this._${name}Array;
+      const values = rosOwned ? [] : this._${name}Array;
       const sequence = new ${type.type}Sequence({ size: values.length, capacity: values.length });
       if (values.length) {
         translator.assertNoObjectElements(values);
@@ -403,7 +403,7 @@ ${spec.fields
     } else if (typeof other !== 'undefined') {
       translator.constructFromPlanObject(this, other);
     }
-    this.freeze(/*own=*/ false);
+    this.freeze(/*rosOwned=*/ false);
   }
 
   _setDefaults() {
@@ -469,7 +469,7 @@ ${spec.fields
   static createFromRefObject(refObject) {
     const self = new ${objectWrapper}();
     self.copyRefObject(refObject);
-    self.freeze(/*own=*/ false);
+    self.freeze(/*rosOwned=*/ false);
     return self;
   }
 
@@ -490,22 +490,22 @@ ${spec.fields
   }
 
   toRawROS() {
-    this.freeze(/*own=*/ true);
+    this.freeze(/*rosOwned=*/ true);
     return this._refObject.ref();
   }
 
-  freeze(own) {
+  freeze(rosOwned) {
 ${generateFreezeMethod()}
-    this._refObject[rosOwned] = own;
+    this._refObject[rosOwnedKey] = rosOwned;
   }
 
   serialize() {
-    this.freeze(/*own=*/ false);
+    this.freeze(/*rosOwned=*/ false);
     return this._refObject.ref();
   }
 
   deserialize(refObject) {
-    const takeOwnership = refObject[rosOwned] === true;
+    const takeOwnership = refObject[rosOwnedKey] === true;
 ${spec.fields
   .map((field) => {
     if (field.type.isArray && field.type.isPrimitiveType) {
@@ -542,8 +542,8 @@ ${generateFreeStructMethod()}
   }
 
   static destroyRawROS(msg) {
-    if (!msg._refObject[rosOwned]) return;
-    msg.refObject[rosOwned] = false;
+    if (!msg._refObject[rosOwnedKey]) return;
+    msg.refObject[rosOwnedKey] = false;
     ${objectWrapper}.freeStruct(msg.refObject);
   }
 
@@ -561,7 +561,7 @@ ${generateFreeStructMethod()}
 
   get refObject() {
     // A shallow struct copy inherits pointers but not the ownership marker.
-    if (!(rosOwned in this._refObject)) this.freeze(/*own=*/ false);
+    if (!(rosOwnedKey in this._refObject)) this.freeze(/*rosOwned=*/ false);
     return this._refObject;
   }
 
@@ -632,7 +632,7 @@ ${spec.fields
     return spec.fields
       .map((field) => {
         if (isStringType(field.type) && !field.type.isArray) {
-          return `    if (own) primitiveTypes.init${getPrimitiveNameByType(field.type)}(this._refObject.${field.name}.ref(), own);`;
+          return `    if (rosOwned) primitiveTypes.init${getPrimitiveNameByType(field.type)}(this._refObject.${field.name}.ref(), rosOwned);`;
         }
         if (
           field.type.isArray &&
@@ -642,9 +642,9 @@ ${spec.fields
         ) {
           if (isStringType(field.type)) {
             const typeName = getPrimitiveNameByType(field.type);
-            return `    if (own) {
+            return `    if (rosOwned) {
       for (let index = 0; index < ${field.type.arraySize}; index++) {
-        primitiveTypes.init${typeName}(this._refObject.${field.name}[index].ref(), own);
+        primitiveTypes.init${typeName}(this._refObject.${field.name}[index].ref(), rosOwned);
       }
     } else {
       this._wrapperFields.${field.name} = primitiveTypes.createStringArray(this._${field.name}Array, primitiveTypes.create${typeName}, ${field.type.arraySize}, true);
@@ -672,19 +672,19 @@ ${spec.fields
         ) {
           return `    for (let i = 0; i < ${field.type.arraySize}; i++) {
       if (this._wrapperFields.${field.name}.data[i]) {
-        this._wrapperFields.${field.name}.data[i].freeze(own);
+        this._wrapperFields.${field.name}.data[i].freeze(rosOwned);
         this._refObject.${field.name}[i] = this._wrapperFields.${field.name}.data[i].refObject;
       }
     }`;
         } else if (field.type.isArray || !field.type.isPrimitiveType) {
           let result = '';
           if (field.type.isArray) {
-            result += `    if (own) {
+            result += `    if (rosOwned) {
       this._wrapperFields.${field.name}.fill([]);
     }
 `;
           }
-          result += `    this._wrapperFields.${field.name}.freeze(own);
+          result += `    this._wrapperFields.${field.name}.freeze(rosOwned);
     this._refObject.${field.name} = this._wrapperFields.${field.name}.refObject;`;
           return result;
         }
@@ -847,9 +847,9 @@ ${generateSetter(field)}
     });
   }
 
-  freeze(own) {
+  freeze(rosOwned) {
     this._wrappers.forEach((wrapper, index) => {
-      wrapper.freeze(own);
+      wrapper.freeze(rosOwned);
       this._refArray[index] = wrapper.refObject;
     });
     this._refObject.size = this._wrappers.length;
@@ -982,7 +982,7 @@ const ArrayType = require('../../third_party/ref-array-di')(ref);
 const primitiveTypes = require('../../rosidl_gen/primitive_types.cjs');
 const deallocator = require('../../rosidl_gen/deallocator.cjs');
 const translator = require('../../rosidl_gen/message_translator.cjs');
-const rosOwned = Symbol('rosOwned');
+const rosOwnedKey = Symbol('rosOwned');
 
 ${[...imports].join('\n')}
 

@@ -80,8 +80,8 @@ function readWString(str) {
 }
 
 function stringInitializer(Struct, unitSize, init) {
-  return (str, own = false) => {
-    if (own) {
+  return (str, rosOwned = false) => {
+    if (rosOwned) {
       if (!Buffer.isBuffer(str) || str.length < Struct.size) {
         throw new TypeError('Expected a Node Buffer for ROS string storage');
       }

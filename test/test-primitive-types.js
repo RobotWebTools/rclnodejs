@@ -53,7 +53,7 @@ describe('rosidl_gen primitive_types', function () {
     });
   }
 
-  describe('initString(str, own=true)', function () {
+  describe('initString(str, rosOwned=true)', function () {
     it('should throw TypeError when str is a number', function () {
       assert.throws(
         () => primitiveTypes.initString(123, true),
@@ -87,7 +87,7 @@ describe('rosidl_gen primitive_types', function () {
     });
   });
 
-  describe('initString(str, own=false)', function () {
+  describe('initString(str, rosOwned=false)', function () {
     it('should throw TypeError when str is a number', function () {
       assert.throws(
         () => primitiveTypes.initString(123),
