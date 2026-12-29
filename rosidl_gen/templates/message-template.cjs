@@ -343,7 +343,7 @@ ${
   }
 
   /**
-   * Generates freeze() code for bounded and unbounded primitive sequences.
+   * Generates prepareRefObject() code for bounded and unbounded primitive sequences.
    * The message keeps the backing buffers alive during serialization. When
    * receiving data, it starts with an empty sequence for ROS to populate.
    */
@@ -403,7 +403,7 @@ ${spec.fields
     } else if (typeof other !== 'undefined') {
       translator.constructFromPlanObject(this, other);
     }
-    this.freeze(/*rosOwned=*/ false);
+    this.prepareRefObject(/*rosOwned=*/ false);
   }
 
   _setDefaults() {
@@ -469,7 +469,7 @@ ${spec.fields
   static createFromRefObject(refObject) {
     const self = new ${objectWrapper}();
     self.copyRefObject(refObject);
-    self.freeze(/*rosOwned=*/ false);
+    self.prepareRefObject(/*rosOwned=*/ false);
     return self;
   }
 
@@ -490,17 +490,17 @@ ${spec.fields
   }
 
   toRawROS() {
-    this.freeze(/*rosOwned=*/ true);
+    this.prepareRefObject(/*rosOwned=*/ true);
     return this._refObject.ref();
   }
 
-  freeze(rosOwned) {
-${generateFreezeMethod()}
+  prepareRefObject(rosOwned) {
+${generatePrepareRefObjectMethod()}
     this._refObject[rosOwnedKey] = rosOwned;
   }
 
   serialize() {
-    this.freeze(/*rosOwned=*/ false);
+    this.prepareRefObject(/*rosOwned=*/ false);
     return this._refObject.ref();
   }
 
@@ -561,7 +561,7 @@ ${generateFreeStructMethod()}
 
   get refObject() {
     // A shallow struct copy inherits pointers but not the ownership marker.
-    if (!(rosOwnedKey in this._refObject)) this.freeze(/*rosOwned=*/ false);
+    if (!(rosOwnedKey in this._refObject)) this.prepareRefObject(/*rosOwned=*/ false);
     return this._refObject;
   }
 
@@ -628,10 +628,13 @@ ${spec.fields
 }`;
   }
 
-  function generateFreezeMethod() {
+  function generatePrepareRefObjectMethod() {
     return spec.fields
       .map((field) => {
         if (isStringType(field.type) && !field.type.isArray) {
+          // Only ROS-owned storage needs the native initializer. For JS-owned
+          // strings, the setter relies on CString or createWString to append
+          // a NUL terminator, even for '' (size 0, capacity 1).
           return `    if (rosOwned) primitiveTypes.init${getPrimitiveNameByType(field.type)}(this._refObject.${field.name}.ref(), rosOwned);`;
         }
         if (
@@ -672,7 +675,7 @@ ${spec.fields
         ) {
           return `    for (let i = 0; i < ${field.type.arraySize}; i++) {
       if (this._wrapperFields.${field.name}.data[i]) {
-        this._wrapperFields.${field.name}.data[i].freeze(rosOwned);
+        this._wrapperFields.${field.name}.data[i].prepareRefObject(rosOwned);
         this._refObject.${field.name}[i] = this._wrapperFields.${field.name}.data[i].refObject;
       }
     }`;
@@ -684,7 +687,7 @@ ${spec.fields
     }
 `;
           }
-          result += `    this._wrapperFields.${field.name}.freeze(rosOwned);
+          result += `    this._wrapperFields.${field.name}.prepareRefObject(rosOwned);
     this._refObject.${field.name} = this._wrapperFields.${field.name}.refObject;`;
           return result;
         }
@@ -847,9 +850,9 @@ ${generateSetter(field)}
     });
   }
 
-  freeze(rosOwned) {
+  prepareRefObject(rosOwned) {
     this._wrappers.forEach((wrapper, index) => {
-      wrapper.freeze(rosOwned);
+      wrapper.prepareRefObject(rosOwned);
       this._refArray[index] = wrapper.refObject;
     });
     this._refObject.size = this._wrappers.length;
