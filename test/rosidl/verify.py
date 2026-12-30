@@ -18,11 +18,11 @@ import subprocess
 import sys
 import tempfile
 
+from ament_index_python import get_resource, get_resources
 from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_parser.definition import (
     AbstractGenericString, AbstractNestedType, BasicType, NamespacedType,
 )
-from rosidl_runtime_py.get_interfaces import get_message_interfaces
 from rosidl_runtime_py.utilities import get_message
 
 
@@ -84,11 +84,29 @@ def normalize(value, field_type=None):
     return value
 
 
-def fixtures():
-    interfaces = get_message_interfaces()
-    if not interfaces.get('test_msgs'):
-        raise RuntimeError('Source ROS 2 and install test_msgs before running this check')
-    for key in sorted(f'{pkg}/{name}' for pkg, names in interfaces.items() for name in names):
+def message_names_by_mode():
+    # get_message_interfaces() strips extensions, hiding IDL-only messages.
+    names = {'standard': set(), 'idl': set()}
+    for package in get_resources('rosidl_interfaces'):
+        content, _ = get_resource('rosidl_interfaces', package)
+        for entry in content.splitlines():
+            path = Path(entry)
+            # Match the generator's msg-common and msg-ros2 directories too.
+            if path.parent.name.partition('-')[0] != 'msg' or '_' in path.stem:
+                continue
+            key = f'{package}/msg/{path.stem}'
+            if path.suffix == '.msg':
+                names['standard'].add(key)
+            elif path.suffix == '.idl':
+                names['idl'].add(key)
+    for mode, keys in names.items():
+        if not any(key.startswith('test_msgs/') for key in keys):
+            raise RuntimeError(f'No test_msgs interfaces for {mode} generation')
+    return names
+
+
+def fixtures(names):
+    for key in names:
         cls = get_message(key)
         for case in ('default', 'sample'):
             message = cls() if case == 'default' else populate(cls())
@@ -165,13 +183,14 @@ def main():
     args = parser.parse_args()
     if not (ROOT / ADDON).is_file():
         parser.error('Build the Release addon with npm install before running this check')
-    cases = list(fixtures())
-    names = [case['key'] for case in cases if case['case'] == 'default']
+    by_mode = message_names_by_mode()
+    names = sorted(by_mode['standard'] | by_mode['idl'])
+    cases = list(fixtures(names))
     reports = {}
-    for mode in ('standard', 'idl'):
+    for mode, selected in by_mode.items():
         if not args.json:
-            print(f'Checking {mode} generation against {len(names)} ROS messages', flush=True)
-        reports[mode] = run(cases, mode)
+            print(f'Checking {mode} generation against {len(selected)} ROS messages', flush=True)
+        reports[mode] = run([case for case in cases if case['key'] in selected], mode)
         if not args.json:
             for name, check in reports[mode].items():
                 print(f"  {name}: {check['passed']}/{check['total']}")

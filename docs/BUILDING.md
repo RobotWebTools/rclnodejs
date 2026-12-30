@@ -104,11 +104,13 @@ The check generates standard and direct IDL bindings in temporary directories,
 leaving the checkout's `generated/` cache intact.
 
 It checks plain-object reconstruction, copying and fixed array lengths for
-generated wrappers. For each installed ROS message it compares defaults and
-deterministic sample values in both directions, including forwarding through a
-JavaScript plain object. Counts depend on the installed interfaces. Any
-mismatch fails the command. Use `npm run --silent test:rosidl -- --json` for a
-machine-readable report.
+generated wrappers. Each mode tests the messages registered in the ament index
+for its source format (`.msg` for standard generation, `.idl` for direct IDL).
+Messages with both formats use the same defaults and deterministic samples in
+both modes. IDL-only messages are checked only in IDL mode. A missing expected
+wrapper or a mismatch in either direction, including forwarding through a
+JavaScript plain object, fails the command. Use `npm run --silent test:rosidl -- --json`
+for a machine-readable report.
 
 ### Nightly compatibility checks
 
