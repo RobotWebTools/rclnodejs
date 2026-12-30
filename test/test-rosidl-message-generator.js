@@ -349,6 +349,10 @@ describe('ROSIDL Node.js message generator test suite', function () {
         assert.equal(typeof t, 'object');
         assert.equal(typeof t.x, 'number');
         assert.equal(typeof t.data, 'string');
+        assert.strictEqual(t.offset, -9007199254740993n);
+        assert.strictEqual(t.count, 18446744073709551615n);
+        assert.strictEqual(Testing.MAX_OFFSET, 9223372036854775807n);
+        assert.strictEqual(Testing.MAX_COUNT, 18446744073709551615n);
       }, 'This function should not throw');
     } finally {
       process.env.AMENT_PREFIX_PATH = amentPrefixPathOriginal;

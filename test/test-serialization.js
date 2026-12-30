@@ -111,6 +111,39 @@ describe('rclnodejs publisher test suite', function () {
     }
   });
 
+  it('releases all allocated compound elements after a sequence shrinks', function () {
+    const Message = rclnodejs.require('trajectory_msgs/msg/JointTrajectory');
+    const message = new Message({
+      points: [{ positions: [1] }, { positions: [2, 3] }],
+    });
+    const buffer = serializeMessage(message, Message);
+    const { pkgName, subFolder, interfaceName } = Message.type();
+    const free = sinon.spy(deallocator, 'freeStructMember');
+    try {
+      for (const size of [0, 1]) {
+        const raw = new Message();
+        const storage = raw.toRawROS();
+        try {
+          native.deserialize(
+            pkgName,
+            subFolder,
+            interfaceName,
+            buffer,
+            storage
+          );
+          raw.refObject.points.size = size;
+        } finally {
+          Message.destroyRawROS(raw);
+        }
+        // Both positions buffers and the parent points allocation.
+        assert.strictEqual(free.callCount, 3);
+        free.resetHistory();
+      }
+    } finally {
+      free.restore();
+    }
+  });
+
   it('releases only untransferred numeric sequences after a conversion error', function () {
     const Scan = rclnodejs.require('sensor_msgs/msg/LaserScan');
     const scan = new Scan({ ranges: [1, 2], intensities: [3, 4] });
@@ -141,6 +174,47 @@ describe('rclnodejs publisher test suite', function () {
     } finally {
       sandbox.restore();
     }
+  });
+
+  it('preserves fieldless message entries when forwarding sequences', function () {
+    for (const name of ['BoundedSequences', 'UnboundedSequences']) {
+      const Message = rclnodejs.require(`test_msgs/msg/${name}`);
+      const message = new Message({ constants_values: [{}, {}] });
+      const received = deserializeMessage(
+        serializeMessage(message, Message),
+        Message
+      );
+      const plain = received.toPlainObject(false);
+      assert.deepStrictEqual(plain.constants_values, [{}, {}]);
+      assert.strictEqual(new Message(plain).refObject.constants_values.size, 2);
+    }
+  });
+
+  it('rechecks fixed and bounded lengths after in-place edits', function () {
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const Bounded = rclnodejs.require('test_msgs/msg/BoundedSequences');
+    for (const field of ['bool_values', 'int64_values', 'basic_types_values']) {
+      const fixed = new Arrays();
+      const bounded = new Bounded();
+      const values = (message) =>
+        field === 'basic_types_values' ? message[field].data : message[field];
+      values(bounded).push(...values(fixed), values(fixed)[0]);
+      values(fixed).pop();
+      assert.throws(() => fixed.serialize(), RangeError);
+      assert.throws(() => bounded.serialize(), RangeError);
+    }
+  });
+
+  it('resizes native storage when a compound sequence grows within its bound', function () {
+    const Bounded = rclnodejs.require('test_msgs/msg/BoundedSequences');
+    const BasicTypes = rclnodejs.require('test_msgs/msg/BasicTypes');
+    const message = new Bounded();
+    message.basic_types_values.data.push(new BasicTypes({ int32_value: 42 }));
+    const result = deserializeMessage(
+      serializeMessage(message, Bounded),
+      Bounded
+    );
+    assert.strictEqual(result.basic_types_values.data[0].int32_value, 42);
   });
 
   it('rechecks fixed and bounded string array lengths before writing', function () {

@@ -118,6 +118,18 @@ describe('rclnodejs message communication', function () {
     }
   });
 
+  it('rejects non-array inputs before typed array conversion', function () {
+    const Message = rclnodejs.require('std_msgs/msg/Int32MultiArray');
+    const Bounded = rclnodejs.require('test_msgs/msg/BoundedSequences');
+    const message = new Message({ data: [42] });
+    for (const data of [4, '4', false, null, { length: 4 }]) {
+      assert.throws(() => new Message({ data }), TypeError);
+      assert.throws(() => (message.data = data), TypeError);
+    }
+    assert.deepStrictEqual(message.data, new Int32Array([42]));
+    assert.throws(() => new Bounded({ int32_values: 4 }), TypeError);
+  });
+
   it('rejects message objects in primitive numeric arrays', function () {
     const Int32MultiArray = rclnodejs.require('std_msgs/msg/Int32MultiArray');
     assert.throws(

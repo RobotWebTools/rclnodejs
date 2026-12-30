@@ -77,6 +77,25 @@ describe('Test message which has a fixed array of 36', function () {
     rclnodejs.shutdown();
   });
 
+  it('initializes fixed arrays at their declared lengths', function () {
+    const Pose = rclnodejs.require('geometry_msgs/msg/PoseWithCovariance');
+    const pose = new Pose();
+    assert.deepStrictEqual(pose.covariance, new Float64Array(36));
+    pose.covariance[35] = 1.5;
+    assert.strictEqual(new Pose(pose.toPlainObject()).covariance[35], 1.5);
+
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const arrays = new Arrays();
+    assert.deepStrictEqual(arrays.bool_values, [false, false, false]);
+    assert.deepStrictEqual(arrays.int64_values, [0n, 0n, 0n]);
+    assert.deepStrictEqual(arrays.uint64_values, [0n, 0n, 0n]);
+    assert.deepStrictEqual(arrays.bool_values_default, [false, true, false]);
+    const plain = arrays.toPlainObject();
+    assert.deepStrictEqual(plain.constants_values, [{}, {}, {}]);
+    assert.throws(() => (arrays.constants_values = []), RangeError);
+    assert.deepStrictEqual(new Arrays(plain).toPlainObject(), plain);
+  });
+
   it('Assigned with an array of 36', function (done) {
     const node = rclnodejs.createNode('set_map_client');
     node.createService(
@@ -229,7 +248,7 @@ describe('Test message which has a fixed array of 36', function () {
       uint64_values_default: [0n, 1n, 18446744073709551615n],
       string_values_default: ['', 'max value', 'min value'],
       alignment_check: 100,
-      constants_values: [],
+      constants_values: [{}, {}, {}],
     };
 
     const node = rclnodejs.createNode('fixed_arrays');

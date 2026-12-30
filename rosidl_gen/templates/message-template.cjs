@@ -225,24 +225,15 @@ function generateMessage(data) {
   const refArrayType = spec.msgName + 'RefArray';
   const compactMsgDefJSON = JSON.stringify(JSON.parse(json));
 
-  // Add dummy field if empty (following rosidl_generator_c style)
-  if (spec.fields.length === 0) {
-    spec.isEmpty = true;
-    spec.fields.push({
-      type: {
-        isArray: false,
-        pkgName: null,
-        type: 'bool',
-        isDynamicArray: false,
-        stringUpperBound: null,
-        isUpperBound: false,
-        isPrimitiveType: true,
-        isFixedSizeArray: false,
-        arraySize: null,
-      },
-      name: '_dummy',
-    });
-  }
+  // rosidl_generator_c reserves one byte for empty structs, not a public field.
+  const refFields = spec.fields.length
+    ? spec.fields
+    : [
+        {
+          name: '_dummy',
+          type: { type: 'uint8', isPrimitiveType: true, isArray: false },
+        },
+      ];
 
   // ROS 2 Rolling (ros2/rosidl#941) added is_rosidl_buffer / owns_rosidl_buffer
   // to every primitive sequence struct. Lyrical inherits the same ABI change.
@@ -369,7 +360,7 @@ ${
       const values = rosOwned ? [] : this._${name}Array;
       const sequence = new ${type.type}Sequence({ size: values.length, capacity: values.length });
       if (values.length) {
-        translator.assertNoObjectElements(values);
+        translator.assertPrimitiveArray(values);
         ${write}
       }
       this._wrapperFields.${name} = sequence;
@@ -384,22 +375,7 @@ ${
     this._setDefaults();
 
     if (typeof other === 'object' && other._refObject) {
-      this._refObject = new ${refObjectType}(other._refObject.toObject());
-${spec.fields
-  .map((field) => {
-    if (field.type.isArray && field.type.isPrimitiveType) {
-      return `  ${copyPrimitiveArray(field)}`;
-    } else if (field.type.isArray) {
-      return `      this._wrapperFields.${field.name}.copy(other._wrapperFields.${field.name});`;
-    } else if (isStringType(field.type)) {
-      return `      this.${field.name} = other.${field.name};`;
-    } else if (!field.type.isPrimitiveType) {
-      return `      this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}(other._wrapperFields.${field.name});`;
-    }
-    return '';
-  })
-  .filter((line) => line)
-  .join('\n')}
+      this.copy(other);
     } else if (typeof other !== 'undefined') {
       translator.constructFromPlanObject(this, other);
     }
@@ -417,7 +393,8 @@ ${spec.fields
       !field.type.isArray &&
       field.default_value
     ) {
-      return `    this._refObject.${field.name} = ${field.default_value};`;
+      // The parser represents unsafe integers as decimal strings for ref-napi.
+      return `    this._refObject.${field.name} = ${JSON.stringify(field.default_value)};`;
     } else if (
       field.type.isPrimitiveType &&
       !isTypedArrayType(field.type) &&
@@ -446,17 +423,23 @@ ${spec.fields
     this._refObject = new ${refObjectType}();
 ${spec.fields
   .map((field) => {
-    if (field.type.isArray && field.type.isPrimitiveType) {
-      if (isStringType(field.type) && field.type.isFixedSizeArray) {
-        return `    this._${field.name}Array = new Array(${field.type.arraySize}).fill('');`;
-      }
-      const initial = isTypedArrayType(field.type)
-        ? `new ${getTypedArrayName(field.type)}()`
-        : '[]';
-      return `    this._${field.name}Array = ${initial};`;
-    } else if (field.type.isArray) {
+    if (field.type.isArray) {
       const size = field.type.isFixedSizeArray ? field.type.arraySize : 0;
-      return `    this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}.ArrayType(${size});`;
+      if (!field.type.isPrimitiveType) {
+        return `    this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}.ArrayType(${size});`;
+      }
+      if (isTypedArrayType(field.type)) {
+        return `    this._${field.name}Array = new ${getTypedArrayName(field.type)}(${size});`;
+      }
+      if (!field.type.isFixedSizeArray) {
+        return `    this._${field.name}Array = [];`;
+      }
+      const initial = isStringType(field.type)
+        ? "''"
+        : isBigInt(field.type)
+          ? '0n'
+          : 'false';
+      return `    this._${field.name}Array = new Array(${size}).fill(${initial});`;
     } else if (!field.type.isPrimitiveType) {
       return `    this._wrapperFields.${field.name} = new ${getWrapperNameByType(field.type)}();`;
     }
@@ -596,6 +579,9 @@ ${spec.fields
   }
 
   copy(other) {
+    if (!(other instanceof ${objectWrapper})) {
+      throw new TypeError('Expected a ${spec.msgName} message');
+    }
     this._refObject = new ${refObjectType}(other._refObject.toObject());
 
 ${spec.fields
@@ -628,8 +614,34 @@ ${spec.fields
 }`;
   }
 
+  function generateArrayLengthCheck({ name, type }, length) {
+    if (type.isFixedSizeArray) {
+      return `    if (${length} !== ${type.arraySize}) {
+      throw new RangeError('The length of the array must be ${type.arraySize}.');
+    }
+`;
+    }
+    if (type.isUpperBound) {
+      return `    if (${length} > ${type.arraySize}) {
+      throw new RangeError('The length of array ${name} must be <= ${type.arraySize}.');
+    }
+`;
+    }
+    return '';
+  }
+
   function generatePrepareRefObjectMethod() {
-    return spec.fields
+    // Arrays may have changed since assignment. createStringArray checks strings.
+    const checks = spec.fields
+      .filter(({ type }) => type.isArray && !isStringType(type))
+      .map((field) => {
+        const length = field.type.isPrimitiveType
+          ? `this._${field.name}Array.length`
+          : `this._wrapperFields.${field.name}.size`;
+        return generateArrayLengthCheck(field, length);
+      })
+      .join('');
+    const fields = spec.fields
       .map((field) => {
         if (isStringType(field.type) && !field.type.isArray) {
           // Only ROS-owned storage needs the native initializer. For JS-owned
@@ -656,7 +668,7 @@ ${spec.fields
           } else if (isBigInt(field.type)) {
             return `    this._refObject.${field.name} = this._${field.name}Array.map((num) => num.toString());`;
           } else {
-            return `    translator.assertNoObjectElements(this._${field.name}Array);
+            return `    translator.assertPrimitiveArray(this._${field.name}Array);
     this._refObject.${field.name} = this._${field.name}Array;`;
           }
         } else if (
@@ -674,10 +686,12 @@ ${spec.fields
           field.type.isFixedSizeArray
         ) {
           return `    for (let i = 0; i < ${field.type.arraySize}; i++) {
-      if (this._wrapperFields.${field.name}.data[i]) {
-        this._wrapperFields.${field.name}.data[i].prepareRefObject(rosOwned);
-        this._refObject.${field.name}[i] = this._wrapperFields.${field.name}.data[i].refObject;
+      const item = this._wrapperFields.${field.name}.data[i];
+      if (!(item instanceof ${getWrapperNameByType(field.type)})) {
+        throw new TypeError('Unexpected ROS message type for field ${field.name}');
       }
+      item.prepareRefObject(rosOwned);
+      this._refObject.${field.name}[i] = item.refObject;
     }`;
         } else if (field.type.isArray || !field.type.isPrimitiveType) {
           let result = '';
@@ -695,6 +709,7 @@ ${spec.fields
       })
       .filter((line) => line)
       .join('\n');
+    return checks + fields;
   }
 
   function generateFreeStructMethod() {
@@ -724,7 +739,7 @@ ${spec.fields
       deallocator.freeStructMember(refObject.${field.name}, ${field.type.type}Sequence, 'data');
     }`;
         } else if (field.type.isArray && !field.type.isFixedSizeArray) {
-          return `    if (refObject.${field.name}.size !== 0) {
+          return `    if (refObject.${field.name}.capacity !== 0) {
       ${getWrapperNameByType(field.type)}.ArrayType.freeArray(refObject.${field.name});
       deallocator.freeStructMember(refObject.${field.name}, ${getWrapperNameByType(field.type)}.refObjectArrayType, 'data');
     }`;
@@ -760,17 +775,10 @@ ${generateSetter(field)}
   }
 
   function generateGetter(field) {
-    if (field.type.isArray && field.type.type === 'Constants') {
-      return `    const { fields } = ${getWrapperNameByType(field.type)}.ROSMessageDef;
-    return fields.some((field) => field.name !== 'structure_needs_at_least_one_member')
-      ? this._wrapperFields.${field.name}
-      : [];`;
-    } else if (field.type.isArray && field.type.isPrimitiveType) {
+    if (!field.type.isPrimitiveType) {
+      return `    return this._wrapperFields.${field.name};`;
+    } else if (field.type.isArray) {
       return `    return this._${field.name}Array;`;
-    } else if (field.type.isArray && !field.type.isPrimitiveType) {
-      return `    return this._wrapperFields.${field.name};`;
-    } else if (!field.type.isPrimitiveType && !field.type.isArray) {
-      return `    return this._wrapperFields.${field.name};`;
     } else if (isStringType(field.type)) {
       return `    return primitiveTypes.read${getPrimitiveNameByType(field.type)}(this._refObject.${field.name});`;
     } else if (isBigInt(field.type)) {
@@ -783,18 +791,12 @@ ${generateSetter(field)}
   function generateSetter(field) {
     let result = '';
 
-    if (field.type.isArray && field.type.isFixedSizeArray) {
-      result += `    if (value.length !== ${field.type.arraySize}) {
-      throw new RangeError('The length of the array must be ${field.type.arraySize}.');
-    }
-
+    if (field.type.isArray && field.type.isPrimitiveType) {
+      result += `    translator.assertPrimitiveArray(value);
 `;
     }
-    if (field.type.isArray && field.type.isUpperBound) {
-      result += `    if (value.length > ${field.type.arraySize}) {
-      throw new RangeError('The length of array ${field.name} must be <= ${field.type.arraySize}.');
-    }
-`;
+    if (field.type.isArray) {
+      result += generateArrayLengthCheck(field, 'value.length');
     }
 
     if (field.type.isArray && field.type.isPrimitiveType) {
@@ -802,8 +804,7 @@ ${generateSetter(field)}
       const values = isTypedArrayType(field.type)
         ? `value instanceof ${TypedArray} ? value : new ${TypedArray}(value)`
         : 'value';
-      result += `    translator.assertNoObjectElements(value);
-    this._${field.name}Array = ${values};`;
+      result += `    this._${field.name}Array = ${values};`;
     } else if (field.type.isArray && !field.type.isPrimitiveType) {
       result += `    this._wrapperFields.${field.name}.fill(value);`;
     } else if (!field.type.isPrimitiveType && !field.type.isArray) {
@@ -839,7 +840,8 @@ ${generateSetter(field)}
 
   fill(values) {
     if (!Array.isArray(values) || values.some((value) =>
-      value === null || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)
+      value === null || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value) ||
+      (value._refObject && !(value instanceof ${objectWrapper}))
     )) {
       throw new TypeError('Expected an array of ${spec.msgName} message objects');
     }
@@ -851,10 +853,17 @@ ${generateSetter(field)}
   }
 
   prepareRefObject(rosOwned) {
-    this._wrappers.forEach((wrapper, index) => {
+    if (this._refArray.length !== this._wrappers.length) {
+      this._refArray = new ${refArrayType}(this._wrappers.length);
+    }
+    for (let index = 0; index < this._wrappers.length; index++) {
+      const wrapper = this._wrappers[index];
+      if (!(wrapper instanceof ${objectWrapper})) {
+        throw new TypeError('Expected a ${spec.msgName} message');
+      }
       wrapper.prepareRefObject(rosOwned);
       this._refArray[index] = wrapper.refObject;
-    });
+    }
     this._refObject.size = this._wrappers.length;
     this._refObject.capacity = this._wrappers.length;
 
@@ -932,8 +941,9 @@ ${generateSetter(field)}
 
   static freeArray(refObject) {
     const refObjectArray = refObject.data;
-    refObjectArray.length = refObject.size;
-    for (let index = 0; index < refObject.size; index++) {
+    // ROS initializes every allocated element, even if the sequence later shrinks.
+    refObjectArray.length = refObject.capacity;
+    for (let index = 0; index < refObject.capacity; index++) {
       ${objectWrapper}.freeStruct(refObjectArray[index]);
     }
   }
@@ -961,9 +971,9 @@ ${generateSetter(field)}
       return spec.constants
         .map((c) => {
           const value =
-            c.type === 'string' || c.type === 'wstring'
-              ? JSON.stringify(c.value)
-              : c.value;
+            c.type === 'int64' || c.type === 'uint64'
+              ? `${c.value}n`
+              : JSON.stringify(c.value);
           return `Object.defineProperty(${objectWrapper}, "${c.name}", {value: ${value}, writable: false, enumerable: true, configurable: true});`;
         })
         .join('\n');
@@ -992,7 +1002,7 @@ ${[...imports].join('\n')}
 ${[...sequences.values()].map(generatePrimitiveSequenceType).join('\n')}
 
 const ${refObjectType} = StructType({
-${spec.fields
+${refFields
   .map((field) => {
     if (field.type.isPrimitiveType && !field.type.isArray) {
       return `  ${field.name}: primitiveTypes.${field.type.type},`;

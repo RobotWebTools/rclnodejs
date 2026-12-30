@@ -52,7 +52,21 @@ describe('Rclnodejs message translation: complex types', function () {
 
     const plain = { type: 4, string_value: 'map', data: 'ignored' };
     const parameter = new Parameter({ name: 'frame', value: plain });
+    assert.throws(() => (parameter.value = value), TypeError);
     assert.strictEqual(parameter.value.string_value, 'map');
+  });
+
+  it('rejects a different ROS type with the same fields before replacing array entries', function () {
+    const Polygon = rclnodejs.require('geometry_msgs/msg/Polygon');
+    const Point = rclnodejs.require('geometry_msgs/msg/Point');
+    const Point32 = rclnodejs.require('geometry_msgs/msg/Point32');
+    const wrong = new Point({ x: 42 });
+    const polygon = new Polygon({ points: [new Point32({ x: 1 })] });
+
+    assert.throws(() => new Polygon({ points: [wrong] }), TypeError);
+    assert.throws(() => (polygon.points = [{ x: 2 }, wrong]), TypeError);
+    assert.strictEqual(polygon.points.size, 1);
+    assert.strictEqual(polygon.points.data[0].x, 1);
   });
 
   it('copies nested arrays when message entries share plain input', function () {

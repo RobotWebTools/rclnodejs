@@ -18,9 +18,10 @@ function isTypedArray(value) {
   return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
-function assertNoObjectElements(values) {
+function assertPrimitiveArray(values) {
+  if (isTypedArray(values)) return;
   if (
-    Array.isArray(values) &&
+    !Array.isArray(values) ||
     values.some((value) => typeof value === 'object')
   ) {
     throw new TypeError('Expected an array of primitive values');
@@ -64,9 +65,12 @@ function copyMsgObject(msg, obj) {
           msg[i] = value;
         } else {
           const field = msg[i];
-          if (field?.hasMember && value instanceof field.constructor) {
-            // Use the setter to copy a matching ROS message. Its field getters
-            // are not enumerable, so a for...in loop would miss them.
+          if (
+            Array.isArray(field) ||
+            isTypedArray(field) ||
+            (field?.hasMember && value instanceof field.constructor)
+          ) {
+            // Let the setter validate arrays and copy matching ROS messages.
             msg[i] = value;
           } else if (value?.constructor?.ROSMessageDef) {
             throw new TypeError(`Unexpected ROS message type for field '${i}'`);
@@ -115,10 +119,7 @@ function toPlainObject(message, enableTypedArray = true) {
           obj[name] = message[name];
         }
       } else {
-        const value = message[name];
-        obj[name] = Array.isArray(value)
-          ? value
-          : toPlainObject(value, enableTypedArray);
+        obj[name] = toPlainObject(message[name], enableTypedArray);
       }
     }
     return obj;
@@ -146,7 +147,7 @@ function constructFromPlanObject(msg, obj) {
 }
 
 module.exports = {
-  assertNoObjectElements,
+  assertPrimitiveArray,
   toROSMessage: toROSMessage,
   toPlainObject: toPlainObject,
   constructFromPlanObject: constructFromPlanObject,

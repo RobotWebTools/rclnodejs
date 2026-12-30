@@ -32,6 +32,7 @@ from rosidl_parser.definition import (
     BoundedSequence,
     BoundedString,
     BoundedWString,
+    EMPTY_STRUCTURE_REQUIRED_MEMBER_NAME,
     Message,
     NamedType,
     NamespacedType,
@@ -315,6 +316,10 @@ def get_json_from_message(msg, pkg_name=None):
     # Build fields
     fields = []
     for member in msg.structure.members:
+        if (len(msg.structure.members) == 1 and
+                member.name == EMPTY_STRUCTURE_REQUIRED_MEMBER_NAME and
+                isinstance(member.type, BasicType) and member.type.typename == 'uint8'):
+            continue
         field = {
             'name': member.name,
             'type': _get_type_json(member.type),
