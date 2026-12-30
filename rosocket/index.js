@@ -7,11 +7,11 @@
 //     http://www.apache.org/licenses/LICENSE-2.0
 
 import fs from 'node:fs';
-import path from 'node:path';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import createDebug from 'debug';
 import generator from '../rosidl_gen/index.cjs';
+import { getInterfaceFilePath } from '../rosidl_gen/interface_utils.cjs';
 import { toJSONSafe, reviveBigInts } from '../lib/message_serialization.js';
 
 const require = createRequire(import.meta.url);
@@ -33,12 +33,7 @@ function loadGeneratedInterface(typeName, expectedType) {
       `Invalid interface type "${typeName}": expected "<pkg>/${expectedType}/<Type>"`
     );
   }
-  const [packageName, type, messageName] = parts;
-  const filePath = path.join(
-    generator.generatedRoot,
-    packageName,
-    `${packageName}__${type}__${messageName}.js`
-  );
+  const filePath = getInterfaceFilePath(generator.generatedRoot, ...parts);
   if (!fs.existsSync(filePath)) {
     throw new Error(
       `Interface not generated: ${typeName}. Pre-generate interfaces before exposing them via rosocket.`

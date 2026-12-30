@@ -31,9 +31,9 @@ function run(command, args, cwd, env = process.env) {
   });
 }
 
-function runNpm(args, cwd) {
+function runNpm(args, cwd, env) {
   assert.ok(process.env.npm_execpath, 'Run package tests through npm');
-  return run(process.execPath, [process.env.npm_execpath, ...args], cwd);
+  return run(process.execPath, [process.env.npm_execpath, ...args], cwd, env);
 }
 
 describe('Installed package compatibility', function () {
@@ -127,14 +127,21 @@ describe('Installed package compatibility', function () {
     );
     const messages = path.join(overlay, 'share', 'tsdown_test_msgs', 'msg');
     fs.mkdirSync(index, { recursive: true });
+    const packages = path.join(index, '..', 'packages');
+    fs.mkdirSync(packages, { recursive: true });
+    fs.writeFileSync(path.join(packages, 'tsdown_test_msgs'), '');
     fs.mkdirSync(messages, { recursive: true });
     fs.writeFileSync(
       path.join(index, 'tsdown_test_msgs'),
-      'msg/Envelope.msg\n'
+      'msg/Envelope.msg\nmsg/String.msg\n'
     );
     fs.writeFileSync(
       path.join(messages, 'Envelope.msg'),
       'std_msgs/Header header\nstring label\nint64 serial\n'
+    );
+    fs.writeFileSync(
+      path.join(messages, 'String.msg'),
+      'std_msgs/Header header\nstring label\n'
     );
     env = {
       ...process.env,
@@ -181,7 +188,9 @@ describe('Installed package compatibility', function () {
       'bin/rclnodejs.js',
       'cli/common.js',
       'cli/index.js',
+      'cli/interface_validator.js',
       'cli/commands/create_package.js',
+      'cli/commands/interface.js',
       'cli/generators/package.js',
       'cli/templates/CMakeLists.rules.cmake',
       'cli/templates/launch/example.launch.py.tmpl',
@@ -193,6 +202,7 @@ describe('Installed package compatibility', function () {
       'cli/templates/typescript/tsconfig.json.tmpl',
       'cli/templates/typescript/src/index.ts.tmpl',
       'rosidl_gen/index.cjs',
+      'rosidl_gen/interface_utils.cjs',
       'rostsd_gen/index.cjs',
     ]) {
       assert.ok(packedFiles.has(file), file);
@@ -293,6 +303,39 @@ describe('Installed package compatibility', function () {
       fs.rmSync(typesLink, { recursive: true, force: true });
     }
     assert.ok(fs.existsSync(path.join(tsAppDir, 'dist', 'index.js')));
+  });
+
+  it('shows nested messages, services and actions from the installed project', function () {
+    for (const [type, definition] of [
+      [
+        'tsdown_test_msgs/msg/Envelope',
+        /std_msgs\/Header header[\s\S]*frame_id/,
+      ],
+      [
+        'example_interfaces/srv/AddTwoInts',
+        /int64 a[\s\S]*---[\s\S]*int64 sum/,
+      ],
+      [
+        'example_interfaces/action/Fibonacci',
+        /int32 order[\s\S]*---[\s\S]*---/,
+      ],
+    ]) {
+      const output = runNpm(
+        ['exec', '--offline', '--', 'rclnodejs', 'interface', 'show', type],
+        directory,
+        { ...env, NODE_OPTIONS: '--no-addons' }
+      );
+      assert.match(output, definition);
+      const [pkg] = type.split('/');
+      const moduleName = `${type.replaceAll('/', '__')}.js`;
+      assert.ok(
+        output.includes(path.join(packageRoot, 'generated', pkg, moduleName))
+      );
+      assert.ok(
+        output.includes(path.join(packageRoot, 'types', 'interfaces.d.ts'))
+      );
+      assert.match(output, /Schema: available/);
+    }
   });
 
   it('preserves typed ESM and CommonJS consumer imports', function () {

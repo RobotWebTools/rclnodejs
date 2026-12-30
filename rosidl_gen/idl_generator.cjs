@@ -18,6 +18,7 @@ const fse = require('../lib/utils.js');
 const path = require('path');
 const parser = require('../rosidl_parser/rosidl_parser.cjs');
 const actionMsgs = require('./action_msgs.cjs');
+const { getInterfaceFileName } = require('./interface_utils.cjs');
 // lib/distro.js is an ES module; require() returns its namespace, so unwrap .default.
 const DistroUtils = require('../lib/distro.js').default;
 const generateMessage = require('./templates/message-template.cjs');
@@ -45,13 +46,7 @@ async function generateServiceJSStruct(
   isActionService = true
 ) {
   dir = path.join(dir, `${serviceInfo.pkgName}`);
-  const fileName =
-    serviceInfo.pkgName +
-    '__' +
-    serviceInfo.subFolder +
-    '__' +
-    serviceInfo.interfaceName +
-    '.js';
+  const fileName = getInterfaceFileName(serviceInfo);
   const generatedSrvCode = generateService({ serviceInfo: serviceInfo });
 
   // We are going to only generate the service JavaScript file if it meets one
@@ -91,13 +86,7 @@ async function generateServiceEventJSStruct(msgInfo, dir) {
   // Remove the `.msg` files generated in `generateServiceEventMsg()` to avoid
   // being found later.
   fse.removeSync(msgInfo.filePath);
-  const eventFileName =
-    msgInfo.pkgName +
-    '__' +
-    msgInfo.subFolder +
-    '__' +
-    msgInfo.interfaceName +
-    '.js';
+  const eventFileName = getInterfaceFileName(msgInfo);
 
   // Set `msgInfo.isServiceEvent` to true, so when generating the JavaScript
   // message files for the service event leveraging message.dot, it will use
@@ -126,13 +115,11 @@ async function generateMessageJSStruct(messageInfo, dir) {
 
 function generateMessageJSStructFromSpec(messageInfo, dir, spec) {
   dir = path.join(dir, `${spec.baseType.pkgName}`);
-  const fileName =
-    spec.baseType.pkgName +
-    '__' +
-    messageInfo.subFolder +
-    '__' +
-    spec.msgName +
-    '.js';
+  const fileName = getInterfaceFileName({
+    pkgName: spec.baseType.pkgName,
+    subFolder: messageInfo.subFolder,
+    interfaceName: spec.msgName,
+  });
 
   const generatedCode = generateMessage({
     messageInfo: messageInfo,
@@ -267,13 +254,7 @@ async function generateActionJSStruct(actionInfo, dir) {
     feedbackMessageSpec
   );
 
-  const fileName =
-    actionInfo.pkgName +
-    '__' +
-    actionInfo.subFolder +
-    '__' +
-    actionInfo.interfaceName +
-    '.js';
+  const fileName = getInterfaceFileName(actionInfo);
   const generatedCode = generateAction({ actionInfo: actionInfo });
   dir = path.join(dir, actionInfo.pkgName);
   const action = writeGeneratedCode(dir, fileName, generatedCode);
@@ -492,13 +473,7 @@ async function generateJSStructFromIdlFile(idlInfo, dir) {
       feedbackMessageSpec
     );
 
-    const fileName =
-      idlInfo.pkgName +
-      '__' +
-      idlInfo.subFolder +
-      '__' +
-      idlInfo.interfaceName +
-      '.js';
+    const fileName = getInterfaceFileName(idlInfo);
     const generatedCode = generateAction({ actionInfo: idlInfo });
     const actionDir = path.join(dir, idlInfo.pkgName);
     const action = writeGeneratedCode(actionDir, fileName, generatedCode);
