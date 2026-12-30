@@ -66,6 +66,7 @@
     "test": "node --expose-gc ./scripts/run_test.cjs && tsd && npm install --no-save electron && node test/electron/run_test.cjs",
     "test:coverage": "c8 node --expose-gc ./scripts/run_test.cjs && tsd && npm install --no-save electron && node test/electron/run_test.cjs",
     "test-idl": "node --expose-gc ./scripts/run_test.cjs --idl",
+    "test:rosidl": "python3 test/rosidl/verify.py",
     "test:package": "npm run build:dist && mocha --timeout 120000 test/package/test-package.js",
     "lint": "eslint && node ./scripts/cpplint.cjs",
     "test:asan": "bash scripts/run_asan_test.sh",

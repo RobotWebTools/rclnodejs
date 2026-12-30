@@ -84,6 +84,7 @@ With ROS sourced and the native addon built:
 | Command                | Purpose                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------- |
 | `npm test`             | Mocha, TypeScript, and Electron tests.                                                               |
+| `npm run test:rosidl`  | Check generated wrappers and bidirectional serialization against `rclpy` in both generation modes.   |
 | `npm run test:package` | Build bundles and validate an installed tarball using the existing addon; install hooks are skipped. |
 | `npm run lint`         | JavaScript and native-code linting.                                                                  |
 
@@ -92,6 +93,22 @@ On Linux, Electron tests need GUI libraries and, when headless, `xvfb-run`; see 
 Linux CI uses official ROS base images for Humble, Jazzy, Lyrical, and Rolling on x64 and ARM64. Both Linux build workflows share [test dependency setup](../.github/actions/setup-ros2-apt/action.yml) and explicitly load ROS before building. Rolling keeps Node 26 coverage and the ARM64 IDL suite; its image is not guaranteed to match the latest upstream source.
 
 Windows CI covers Humble, Jazzy, and Lyrical, with full tests on Lyrical. Windows Rolling is not covered by CI.
+
+### ROSIDL message verification
+
+The Linux x64 Lyrical job runs `npm run test:rosidl` on pull requests and pushes.
+To reproduce it locally, use Node.js 24, source ROS 2 Lyrical with `rclpy`,
+`rosidl_runtime_py` and `test_msgs` installed, and run `npm install` to build
+the Release addon.
+The check generates standard and direct IDL bindings in temporary directories,
+leaving the checkout's `generated/` cache intact.
+
+It checks plain-object reconstruction, copying and fixed array lengths for
+generated wrappers. For each installed ROS message it compares defaults and
+deterministic sample values in both directions, including forwarding through a
+JavaScript plain object. Counts depend on the installed interfaces. Any
+mismatch fails the command. Use `npm run --silent test:rosidl -- --json` for a
+machine-readable report.
 
 ### Nightly compatibility checks
 
