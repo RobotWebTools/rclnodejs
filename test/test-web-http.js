@@ -334,6 +334,41 @@ describe('rclnodejs/web — HTTP transport (call + publish)', function () {
       }
     });
 
+    it('applies an async verifyRequest before dispatching', async function () {
+      for (const [verifyRequest, status] of [
+        [async () => false, 401],
+        [async () => Promise.reject(new Error('boom')), 500],
+        [async () => true, 200],
+      ]) {
+        const guarded = createRuntime({
+          node,
+          transport: new HttpTransport({
+            port: 0,
+            host: '127.0.0.1',
+            verifyRequest,
+          }),
+        });
+        guarded.expose({
+          call: { '/http_add': 'example_interfaces/srv/AddTwoInts' },
+        });
+        await guarded.start();
+        const port = guarded.transports[0].port;
+        try {
+          const res = await fetch(
+            `http://127.0.0.1:${port}/capability/call/http_add`,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ a: '1n', b: '2n' }),
+            }
+          );
+          assert.strictEqual(res.status, status);
+        } finally {
+          await guarded.stop();
+        }
+      }
+    });
+
     it('rejects connect({}) with at-least-one-of error', function () {
       assert.throws(() => new RosClient({}), /at least one of http or ws/);
     });
