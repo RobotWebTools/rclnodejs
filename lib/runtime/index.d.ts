@@ -116,7 +116,9 @@ export interface HttpTransportOptions {
   sse?: boolean;
   sseKeepAliveMs?: number;
   cors?: boolean | string | string[];
-  verifyRequest?: (req: import('http').IncomingMessage) => boolean;
+  verifyRequest?: (
+    req: import('http').IncomingMessage
+  ) => boolean | Promise<boolean>;
 }
 
 export class HttpTransport extends TransportAdapter {
