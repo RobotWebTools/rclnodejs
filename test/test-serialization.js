@@ -217,6 +217,24 @@ describe('rclnodejs publisher test suite', function () {
     assert.strictEqual(result.basic_types_values.data[0].int32_value, 42);
   });
 
+  it('releases replaced compound sequence buffers after in-place edits', async function () {
+    const Polygon = rclnodejs.require('geometry_msgs/msg/Polygon');
+    const Point = rclnodejs.require('geometry_msgs/msg/Point32');
+    const polygon = new Polygon({ points: [{ x: 1 }] });
+    const first = new WeakRef(polygon.points._refArray.buffer);
+    polygon.points.data.push(new Point({ x: 2 }));
+    polygon.serialize();
+    const second = new WeakRef(polygon.points._refArray.buffer);
+    polygon.points.data.length = 0;
+    polygon.serialize();
+
+    await new Promise(setImmediate);
+    global.gc();
+    assert.strictEqual(first.deref(), undefined);
+    assert.strictEqual(second.deref(), undefined);
+    assert.ok(ref.isNull(polygon.refObject.points.data.buffer));
+  });
+
   it('rechecks fixed and bounded string array lengths before writing', function () {
     const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
     const fixed = new Arrays();

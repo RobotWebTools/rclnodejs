@@ -69,6 +69,25 @@ describe('Rclnodejs message translation: complex types', function () {
     assert.strictEqual(polygon.points.data[0].x, 1);
   });
 
+  it('preserves the original sequence when a later nested field fails conversion', function () {
+    const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
+    const StringMsg = rclnodejs.require('std_msgs/msg/String');
+    const event = new Event({
+      changed_parameters: [{ name: 'frame', value: { string_value: 'map' } }],
+    });
+    const original = event.toPlainObject();
+
+    assert.throws(
+      () =>
+        (event.changed_parameters = [
+          { name: 'first' },
+          { name: 'second', value: new StringMsg('wrong type') },
+        ]),
+      TypeError
+    );
+    assert.deepStrictEqual(event.toPlainObject(), original);
+  });
+
   it('copies nested arrays when message entries share plain input', function () {
     const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
     const value = {
