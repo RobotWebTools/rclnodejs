@@ -79,6 +79,12 @@ describe('Interface loader name checks', function () {
     ['my_msgs', '../msg', 'Point2'],
     ['my_msgs', 'msg', 'Point2\n'],
     [{ package: '..', type: 'msg', name: 'y' }],
+    ['my_msgs/msg/'],
+    ['my_msgs/msg'],
+    ['my_msgs//Point2'],
+    ['/msg/Point2'],
+    ['my_msgs', '', 'Point2'],
+    ['my_msgs', 'msg'],
   ].forEach((args) => {
     it(`rejects ${JSON.stringify(args)}`, function () {
       assert.throws(
