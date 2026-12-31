@@ -845,16 +845,20 @@ ${generateSetter(field)}
     )) {
       throw new TypeError('Expected an array of ${spec.msgName} message objects');
     }
-    this._resize(values.length);
-    values.forEach((value, index) => {
+    // A nested conversion can throw. Keep the current entries until all copies succeed.
+    const wrappers = Array.from(values, (value) => {
       const message = value instanceof ${objectWrapper} ? value : new ${objectWrapper}(value);
-      this._wrappers[index].copy(message);
+      const wrapper = new ${objectWrapper}();
+      wrapper.copy(message);
+      return wrapper;
     });
+    this._allocateStorage(wrappers.length);
+    this._wrappers = wrappers;
   }
 
   prepareRefObject(rosOwned) {
     if (this._refArray.length !== this._wrappers.length) {
-      this._refArray = new ${refArrayType}(this._wrappers.length);
+      this._allocateStorage(this._wrappers.length);
     }
     for (let index = 0; index < this._wrappers.length; index++) {
       const wrapper = this._wrappers[index];
@@ -863,14 +867,6 @@ ${generateSetter(field)}
       }
       wrapper.prepareRefObject(rosOwned);
       this._refArray[index] = wrapper.refObject;
-    }
-    this._refObject.size = this._wrappers.length;
-    this._refObject.capacity = this._wrappers.length;
-
-    if (this._refObject.capacity === 0) {
-      this._refObject.data = null;
-    } else {
-      this._refObject.data = this._refArray.buffer;
     }
   }
 
@@ -904,15 +900,22 @@ ${generateSetter(field)}
     return this._resize(value);
   }
 
+  _allocateStorage(size) {
+    // ref-napi retains every pointer written to a descriptor, so replace both together.
+    const refArray = new ${refArrayType}(size);
+    this._refObject = new ${refObjectArrayType}({
+      data: size ? refArray.buffer : null,
+      size,
+      capacity: size,
+    });
+    this._refArray = refArray;
+  }
+
   _resize(size) {
     if (size < 0) {
       throw new RangeError('Invalid argument: should provide a positive number');
     }
-    this._refArray = new ${refArrayType}(size);
-    this._refObject = new ${refObjectArrayType}();
-    this._refObject.size = size;
-    this._refObject.capacity = size;
-
+    this._allocateStorage(size);
     this._wrappers = [];
     for (let i = 0; i < size; i++) {
       this._wrappers.push(new ${objectWrapper}());
