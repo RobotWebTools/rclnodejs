@@ -113,6 +113,7 @@ With ROS sourced and the native addon built:
 | Command                | Purpose                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------- |
 | `npm test`             | Mocha, TypeScript, and Electron tests.                                                               |
+| `npm run test:rosidl`  | Check generated wrappers and bidirectional serialization against `rclpy` in both generation modes.   |
 | `npm run test:package` | Build bundles and validate an installed tarball using the existing addon; install hooks are skipped. |
 | `npm run lint`         | JavaScript and native-code linting.                                                                  |
 
@@ -121,6 +122,31 @@ On Linux, Electron tests need GUI libraries and, when headless, `xvfb-run`; see 
 Linux CI uses official ROS base images for Humble, Jazzy, Lyrical, and Rolling on x64 and ARM64. Both Linux build workflows share [test dependency setup](../.github/actions/setup-ros2-apt/action.yml) and explicitly load ROS before building. Rolling keeps Node 26 coverage and the ARM64 IDL suite; its image is not guaranteed to match the latest upstream source.
 
 Windows CI covers Humble, Jazzy, and Lyrical, with full tests on Lyrical. Windows Rolling is not covered by CI.
+
+### ROSIDL message verification
+
+The Linux x64 Lyrical job runs `npm run test:rosidl` on pull requests and pushes.
+To reproduce it locally, use Node.js 24, source ROS 2 Lyrical with `rclpy`,
+`rosidl_runtime_py` and `test_msgs` installed, and run `npm install` to build
+the Release addon.
+The check generates standard and direct IDL bindings in temporary directories,
+leaving the checkout's `generated/` cache intact.
+
+It checks plain-object reconstruction, copying and fixed array lengths for
+generated wrappers. Each mode tests the messages registered in the ament index
+for its source format (`.msg` for standard generation, `.idl` for direct IDL).
+Messages with both formats use the same defaults and deterministic samples in
+both modes. IDL-only messages are checked only in IDL mode. A missing expected
+wrapper or a mismatch in either direction, including forwarding through a
+JavaScript plain object, fails the command.
+
+The console report groups checks by generation mode and shows passed/total counts. The wrapper count includes generated service and action message classes, so it can exceed the number of ROS message types. Fixed-size array checks count individual primitive array fields. Each cross-language check uses two samples per message type (default and populated), while stateful checks count individual operations.
+
+For each populated message with fields, the verifier reuses one instance across a seeded sequence of assignments, in-place edits, invalid replacements and resizes as applicable. After each step it checks the previous copy, the JavaScript and native views, and repeated serialization against `rclpy`. It also checks that resized compound sequences release their old buffers.
+
+Pull request and push workflows use `GITHUB_RUN_ID` as the seed. Each new workflow run gets a different seed, while retries and reruns of the same workflow run keep it. Local runs default to `1726`.
+
+Failures include the message type, seed and operations leading to the first mismatch. To replay a failure locally, use the seed from the log, for example `npm run test:rosidl -- --seed 52728715363`. Use `npm run --silent test:rosidl -- --json --seed 52728715363` for a machine-readable report.
 
 ### Nightly compatibility checks
 

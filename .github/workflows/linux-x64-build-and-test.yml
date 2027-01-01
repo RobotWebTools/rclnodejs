@@ -83,9 +83,9 @@ jobs:
           source /opt/ros/${{ matrix.ros_distribution }}/setup.bash
           npm i
           npm run lint
-          # Run package validation, coverage, and documentation generation in
-          # the Lyrical Node 24.X lane; only this lane uploads coverage below.
+          # Run ROSIDL and package checks, coverage, and docs on Lyrical only.
           if [[ "${{ matrix.ros_distribution }}" == "lyrical" && "${{ matrix.node-version }}" == "24.X" ]]; then
+            npm run test:rosidl -- --seed "$GITHUB_RUN_ID"
             npm run test:package
             npm run test:coverage
             npm run docs

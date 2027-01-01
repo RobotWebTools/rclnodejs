@@ -114,12 +114,14 @@ describe('type description service test suite', function () {
       const handleRequest = native.handleRequest;
       const sendError = new Error('response send failed');
       let nativeResponse;
+      let responseBuffer;
 
       try {
         sandbox
           .stub(native, 'handleRequest')
           .callsFake((nodeHandle, rawRequest, rawResponse) => {
             handleRequest(nodeHandle, rawRequest, rawResponse);
+            responseBuffer = rawResponse;
             nativeResponse = Buffer.from(rawResponse);
           });
         const sendResponse = sandbox
@@ -133,9 +135,9 @@ describe('type description service test suite', function () {
               throw sendError;
             }
           });
-        const destroyResponse = sandbox.spy(
+        const freeResponse = sandbox.spy(
           descriptionService._typeClass.Response,
-          'destroyRawROS'
+          'freeStruct'
         );
         const invoke = () =>
           descriptionService._typeDescriptionService._callback(request, {
@@ -148,7 +150,11 @@ describe('type description service test suite', function () {
           assert.strictEqual(invoke(), null);
         }
         assert.strictEqual(sendResponse.callCount, 1);
-        assert.strictEqual(destroyResponse.callCount, 1);
+        assert.strictEqual(freeResponse.callCount, 1);
+        assert.strictEqual(
+          freeResponse.firstCall.args[0].ref(),
+          responseBuffer
+        );
       } finally {
         sandbox.restore();
       }

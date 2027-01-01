@@ -118,6 +118,8 @@ npx generate-ros-messages
 
 For custom `.idl` files in a source checkout, run `npm run generate-messages-idl`.
 
+In `.msg`, `.srv`, and `.action` files, `char` is a ROS alias for `uint8`. Scalars use the range 0–255, and arrays use `Uint8Array` by default. Use `int8` for signed values. This does not change native IDL `char`.
+
 ## More
 
 - Electron: desktop ROS 2 apps and Electron Forge packaging in [demo/electron/](./demo/electron/), including the Three.js [manipulator](./demo/electron/manipulator/).

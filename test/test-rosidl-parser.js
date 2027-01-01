@@ -134,6 +134,50 @@ ${sections.map((name) => idlMessage(name ? `Precision_${name}` : 'Precision')).j
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
   });
 
+  it('omits only the single uint8 placeholder in an empty IDL struct', async function () {
+    const idl = path.join(directory, 'msg', 'Placeholder.idl');
+    const name = 'structure_needs_at_least_one_member';
+    for (const [members, expected] of [
+      [`uint8 ${name};`, []],
+      [`uint8 ${name}; int32 value;`, [name, 'value']],
+      [`string ${name};`, [name]],
+    ]) {
+      fs.writeFileSync(
+        idl,
+        `module precision_msgs { module msg {
+          struct Placeholder { ${members} };
+        }; };`
+      );
+      const { spec } = await parser.parseIdlFile(idl);
+      assert.deepStrictEqual(
+        spec.fields.map((field) => field.name),
+        expected
+      );
+    }
+  });
+
+  it('normalizes ROS char to uint8 without changing native IDL char', async function () {
+    const msg = path.join(directory, 'msg', 'Chars.msg');
+    const idl = path.join(directory, 'msg', 'Chars.idl');
+    fs.writeFileSync(msg, 'char HIGH=255\nchar value 255\nchar[] values\n');
+    fs.writeFileSync(
+      idl,
+      'module precision_msgs { module msg { struct Chars { char value; sequence<char> values; }; }; };'
+    );
+    const spec = await parser.parseMessageFile('precision_msgs', msg);
+    assert.equal(spec.constants[0].type, 'uint8');
+    assert.equal(spec.fields[0].default_value, 255);
+    assert.deepEqual(
+      spec.fields.map((f) => f.type.type),
+      ['uint8', 'uint8']
+    );
+    const native = await parser.parseIdlFile(idl);
+    assert.deepEqual(
+      native.spec.fields.map((f) => f.type.type),
+      ['char', 'char']
+    );
+  });
+
   it('normalizes only unsafe integers recursively without mutating the input', function () {
     const [executable, args] = pyUtils.getPythonExecutable();
     const json = execFileSync(

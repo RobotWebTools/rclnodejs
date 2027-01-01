@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import assert from 'assert';
 import rclnodejs from '../index.js';
 import deepEqual from 'deep-equal';
 
@@ -26,7 +27,103 @@ describe('Rclnodejs message translation: complex types', function () {
     rclnodejs.shutdown();
   });
 
+  it('copies a nested message instance from a plain object', function () {
+    const Parameter = rclnodejs.require('rcl_interfaces/msg/Parameter');
+    const ParameterValue = rclnodejs.require(
+      'rcl_interfaces/msg/ParameterValue'
+    );
+    const value = new ParameterValue({ string_value: 'map' });
+    const parameter = new Parameter({ name: 'frame', value });
+
+    assert.strictEqual(parameter.value.string_value, 'map');
+    parameter.value.string_value = 'odom';
+    assert.strictEqual(value.string_value, 'map');
+  });
+
+  it('rejects a mismatched nested ROS message but ignores unknown plain fields', function () {
+    const Parameter = rclnodejs.require('rcl_interfaces/msg/Parameter');
+    const StringMsg = rclnodejs.require('std_msgs/msg/String');
+    const value = new StringMsg({ data: 'map' });
+
+    assert.throws(() => new Parameter({ name: 'frame', value }), {
+      name: 'TypeError',
+      message: /Unexpected ROS message type for field 'value'/,
+    });
+
+    const plain = { type: 4, string_value: 'map', data: 'ignored' };
+    const parameter = new Parameter({ name: 'frame', value: plain });
+    assert.throws(() => (parameter.value = value), TypeError);
+    assert.strictEqual(parameter.value.string_value, 'map');
+  });
+
+  it('rejects a different ROS type with the same fields before replacing array entries', function () {
+    const Polygon = rclnodejs.require('geometry_msgs/msg/Polygon');
+    const Point = rclnodejs.require('geometry_msgs/msg/Point');
+    const Point32 = rclnodejs.require('geometry_msgs/msg/Point32');
+    const wrong = new Point({ x: 42 });
+    const polygon = new Polygon({ points: [new Point32({ x: 1 })] });
+
+    assert.throws(() => new Polygon({ points: [wrong] }), TypeError);
+    assert.throws(() => (polygon.points = [{ x: 2 }, wrong]), TypeError);
+    assert.strictEqual(polygon.points.size, 1);
+    assert.strictEqual(polygon.points.data[0].x, 1);
+  });
+
+  it('preserves the original sequence when a later nested field fails conversion', function () {
+    const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
+    const StringMsg = rclnodejs.require('std_msgs/msg/String');
+    const event = new Event({
+      changed_parameters: [{ name: 'frame', value: { string_value: 'map' } }],
+    });
+    const original = event.toPlainObject();
+
+    assert.throws(
+      () =>
+        (event.changed_parameters = [
+          { name: 'first' },
+          { name: 'second', value: new StringMsg('wrong type') },
+        ]),
+      TypeError
+    );
+    assert.deepStrictEqual(event.toPlainObject(), original);
+  });
+
+  it('copies nested arrays when message entries share plain input', function () {
+    const Event = rclnodejs.require('rcl_interfaces/msg/ParameterEvent');
+    const value = {
+      string_array_value: ['map'],
+      double_array_value: new Float64Array([1]),
+    };
+    const event = new Event({ changed_parameters: [{ value }, { value }] });
+    const [first, second] = event.changed_parameters.data;
+    first.value.string_array_value[0] = 'odom';
+    first.value.double_array_value[0] = 2;
+
+    for (const unchanged of [value, second.value]) {
+      assert.deepStrictEqual(unchanged.string_array_value, ['map']);
+      assert.deepStrictEqual(
+        unchanged.double_array_value,
+        new Float64Array([1])
+      );
+    }
+  });
+
   [
+    {
+      pkg: 'test_msgs',
+      type: 'WStrings',
+      values: [
+        {
+          wstring_value: 'A\u{1d11e}B',
+          wstring_value_default1: '',
+          wstring_value_default2: '\u00e9',
+          wstring_value_default3: '\u4e2d',
+          array_of_wstrings: ['first', '', '\u4e2d'],
+          bounded_sequence_of_wstrings: ['\u{1d11e}', 'last'],
+          unbounded_sequence_of_wstrings: ['\u00e9', ''],
+        },
+      ],
+    },
     {
       pkg: 'std_msgs',
       type: 'MultiArrayDimension',
@@ -173,6 +270,16 @@ describe('Rclnodejs message translation: complex types', function () {
     },
     {
       pkg: 'sensor_msgs',
+      type: 'ChannelFloat32',
+      values: [
+        {
+          name: 'intensity',
+          values: new Float32Array([88, 10, 21.5, 2, 3.75, 77]).subarray(1, 5),
+        },
+      ],
+    },
+    {
+      pkg: 'sensor_msgs',
       type: 'PointCloud',
       values: [
         {
@@ -193,7 +300,7 @@ describe('Rclnodejs message translation: complex types', function () {
             },
             {
               name: 'intensity',
-              values: Float32Array.from([10.0, 21.5, 2.0, 3.75]),
+              values: new Float32Array([88, 1, 2, 77]).subarray(1, 3),
             },
           ],
         },

@@ -20,14 +20,11 @@ import rclnodejs from '../../../index.js';
 await rclnodejs.init();
 
 const node = rclnodejs.createNode('subscription_message_example_node');
+const Pose = rclnodejs.require('geometry_msgs/msg/Pose');
 
-node.createSubscription(
-  'test_msgs/msg/BasicTypes',
-  'chatter',
-  { isRaw: true },
-  (msg) => {
-    console.log(`Received message: ${msg.toString('utf8')}`);
-  }
-);
+node.createSubscription(Pose, 'chatter', { isRaw: true }, (buffer) => {
+  const pose = rclnodejs.deserializeMessage(buffer, Pose);
+  console.log(`Received ${buffer.length} bytes:`, pose.toPlainObject());
+});
 
 rclnodejs.spin(node);
