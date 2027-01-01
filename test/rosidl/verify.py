@@ -282,10 +282,34 @@ def run(cases, mode, seed):
     return report
 
 
+def print_report(report):
+    def show(name, label):
+        check = report[name]
+        print(f"    {label:<42} {check['passed']}/{check['total']}")
+        for failure in check['failures']:
+            print('      FAILED: ' + ' | '.join(failure))
+
+    print(f"  Generated message wrappers: {report['plain']['total']}")
+    print('  Wrapper checks (passed/total)')
+    show('plain', 'Reconstruction from a plain object')
+    show('copy', 'Copy construction')
+    show('fixed', 'Fixed-size primitive array fields')
+    print('  Cross-language checks (default and populated samples per type)')
+    show('python_to_js_plain', 'Python -> JS plain object')
+    show('js_to_python', 'JS -> Python')
+    show('via_js_plain_to_python', 'Python -> JS -> plain object -> Python')
+    print('  Stateful checks')
+    show('stateful', 'State transitions')
+    passed = sum(check['passed'] for check in report.values())
+    total = sum(check['total'] for check in report.values())
+    print(f'  Total checks passed: {passed}/{total}\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--json', action='store_true', help='Print the full JSON report')
-    parser.add_argument('--seed', type=int, default=1726, help='Replay a stateful verification run')
+    parser.add_argument('--seed', type=int, default=1726,
+                        help='Seed for stateful checks (default: %(default)s). Use the CI seed to replay a run.')
     args = parser.parse_args()
     if not (ROOT / ADDON).is_file():
         parser.error('Build the Release addon with npm install before running this check')
@@ -295,14 +319,12 @@ def main():
     reports = {}
     for mode, selected in by_mode.items():
         if not args.json:
-            print(f'Checking {mode} generation against {len(selected)} ROS messages '
-                  f'(seed={args.seed})', flush=True)
+            source = 'Standard (.msg)' if mode == 'standard' else 'Direct IDL (.idl)'
+            print(f'{source} generation (seed={args.seed})', flush=True)
+            print(f'  ROS message types: {len(selected)}', flush=True)
         reports[mode] = run([case for case in cases if case['key'] in selected], mode, args.seed)
         if not args.json:
-            for name, check in reports[mode].items():
-                print(f"  {name}: {check['passed']}/{check['total']}")
-                for failure in check['failures']:
-                    print('    ' + ' '.join(failure))
+            print_report(reports[mode])
     if args.json:
         print(json.dumps(dict(ros=os.environ['ROS_DISTRO'], seed=args.seed,
                               messages=names, modes=reports), indent=2))

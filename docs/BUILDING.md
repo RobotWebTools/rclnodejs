@@ -111,6 +111,8 @@ both modes. IDL-only messages are checked only in IDL mode. A missing expected
 wrapper or a mismatch in either direction, including forwarding through a
 JavaScript plain object, fails the command.
 
+The console report groups checks by generation mode and shows passed/total counts. The wrapper count includes generated service and action message classes, so it can exceed the number of ROS message types. Fixed-size array checks count individual primitive array fields. Each cross-language check uses two samples per message type (default and populated), while stateful checks count individual operations.
+
 For each populated message with fields, the verifier reuses one instance across a seeded sequence of assignments, in-place edits, invalid replacements and resizes as applicable. After each step it checks the previous copy, the JavaScript and native views, and repeated serialization against `rclpy`. It also checks that resized compound sequences release their old buffers.
 
 Pull request and push workflows use `GITHUB_RUN_ID` as the seed. Each new workflow run gets a different seed, while retries and reruns of the same workflow run keep it. Local runs default to `1726`.
