@@ -85,7 +85,7 @@ jobs:
           npm run lint
           # Run ROSIDL and package checks, coverage, and docs on Lyrical only.
           if [[ "${{ matrix.ros_distribution }}" == "lyrical" && "${{ matrix.node-version }}" == "24.X" ]]; then
-            npm run test:rosidl
+            npm run test:rosidl -- --seed "$GITHUB_RUN_ID"
             npm run test:package
             npm run test:coverage
             npm run docs

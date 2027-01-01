@@ -13,6 +13,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import subprocess
 import sys
@@ -21,13 +22,14 @@ import tempfile
 from ament_index_python import get_resource, get_resources
 from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_parser.definition import (
-    AbstractGenericString, AbstractNestedType, BasicType, NamespacedType,
+    AbstractGenericString, AbstractNestedType, Array, BasicType, NamespacedType,
 )
 from rosidl_runtime_py.utilities import get_message
 
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDON = Path('build/Release/rclnodejs.node')
+MAX_SEQUENCE_SAMPLE = 8
 
 
 def fields(message):
@@ -105,7 +107,74 @@ def message_names_by_mode():
     return names
 
 
-def fixtures(names):
+def stateful_steps(message, key, seed):
+    """Build a replayable trace with independent rclpy snapshots after each edit."""
+    rng = random.Random(f'{seed}:{key}')
+
+    def replacement(field_type, current):
+        index = rng.randrange(1, 1000)
+        value = sample(field_type, index)
+        # Reassigning an identical value would hide shared storage in a copy.
+        if normalize(value, field_type) == normalize(current, field_type):
+            value = sample(field_type, index + 1)
+        return value
+
+    members = list(fields(message))
+    rng.shuffle(members)
+    seen = set()
+    for name, field_type in members:
+        # Exercise one field per shape, keeping large nested messages affordable.
+        array = isinstance(field_type, AbstractNestedType)
+        element = field_type.value_type if array else field_type
+        shape = (type(field_type), getattr(element, 'typename', type(element)))
+        if shape in seen:
+            continue
+        seen.add(shape)
+
+        actions = ['assign']
+        children = []
+        bound = getattr(field_type, 'maximum_size', None)
+        if array:
+            actions.extend(['edit', 'reject'])
+        elif isinstance(field_type, NamespacedType):
+            children = [
+                (n, t) for n, t in fields(getattr(message, name))
+                if isinstance(t, (BasicType, AbstractGenericString))
+            ]
+            if children:
+                actions.append('edit')
+        rng.shuffle(actions)
+        for op in actions:
+            step = dict(op=op, field=name)
+            if op == 'assign':
+                setattr(message, name, replacement(field_type, getattr(message, name)))
+            elif op == 'edit' and array:
+                values = getattr(message, name)
+                slot = rng.randrange(len(values))
+                values[slot] = replacement(element, values[slot])
+                step['slot'] = slot
+            elif op == 'edit':
+                child, child_type = rng.choice(children)
+                nested = getattr(message, name)
+                setattr(nested, child, replacement(child_type, getattr(nested, child)))
+                step['slot'] = child
+            elif op == 'reject':
+                # Use ROS bounds, not the generated JS schema, as the oracle.
+                if isinstance(field_type, Array):
+                    step['invalidLength'] = 0
+                elif bound and bound <= MAX_SEQUENCE_SAMPLE:
+                    step['invalidLength'] = bound + 1
+            yield dict(**step, expected=normalize(message))
+
+        if array and not isinstance(field_type, Array):
+            peak = min(bound, MAX_SEQUENCE_SAMPLE) if bound else rng.randint(3, MAX_SEQUENCE_SAMPLE)
+            for size in (0, peak, 1 if peak > 1 else 0):
+                values = [sample(element, rng.randrange(1, 1000)) for _ in range(size)]
+                setattr(message, name, values)
+                yield dict(op='resize', field=name, expected=normalize(message))
+
+
+def fixtures(names, seed):
     for key in names:
         cls = get_message(key)
         for case in ('default', 'sample'):
@@ -114,7 +183,10 @@ def fixtures(names):
             plain = normalize(message)
             if normalize(deserialize_message(wire, cls)) != plain:
                 raise ValueError(f'rclpy reference did not round-trip: {key} {case}')
-            yield dict(key=key, case=case, plain=plain, wire=base64.b64encode(wire).decode())
+            fixture = dict(key=key, case=case, plain=plain, wire=base64.b64encode(wire).decode())
+            if case == 'sample':
+                fixture['steps'] = list(stateful_steps(message, key, seed))
+            yield fixture
 
 
 def first_difference(expected, actual, path=''):
@@ -138,7 +210,40 @@ def first_difference(expected, actual, path=''):
     return None
 
 
-def run(cases, mode):
+def compare_result(expected, result, cls=None):
+    if 'error' in result:
+        return result['error']
+    observed = result['result']
+    if cls is not None:
+        try:
+            observed = normalize(deserialize_message(base64.b64decode(observed), cls))
+        except (RuntimeError, ValueError, TypeError) as error:
+            return f'rclpy could not decode the JS result: {error}'
+    return first_difference(expected, observed)
+
+
+def check_steps(report, case, results, cls, seed):
+    trace = []
+    for step, result in zip(case['steps'], results, strict=True):
+        field = step['field']
+        action = f"{step['op']} {field}"
+        if 'slot' in step:
+            action += f"[{step['slot']}]"
+        elif 'invalidLength' in step:
+            action += f"({step['invalidLength']})"
+        elif step['op'] == 'resize':
+            action += f"({len(step['expected'][field])})"
+        trace.append(action)
+        report['total'] += 1
+        diff = compare_result(step['expected'], result, cls)
+        if diff is not None:
+            label = f"seed={seed} " + ' -> '.join(trace)
+            report['failures'].append([case['key'], label, diff])
+            break
+        report['passed'] += 1
+
+
+def run(cases, mode, seed):
     # The generator writes relative to its package root. Isolate both its output
     # and Node's module cache without replacing the developer's generated files.
     with tempfile.TemporaryDirectory(prefix='rclnodejs-rosidl-') as temp:
@@ -150,7 +255,7 @@ def run(cases, mode):
             (work / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, work / name)
         (work / 'node_modules').symlink_to(ROOT / 'node_modules', target_is_directory=True)
-        args = ['node', worker] + (['--idl'] if mode == 'idl' else [])
+        args = ['node', '--expose-gc', worker] + (['--idl'] if mode == 'idl' else [])
         result = subprocess.run(
             args, cwd=work, input=json.dumps(cases), text=True,
             stdout=subprocess.PIPE, check=True, timeout=300,
@@ -159,45 +264,48 @@ def run(cases, mode):
 
     checks = ('python_to_js_plain', 'js_to_python', 'via_js_plain_to_python')
     failures = {name: [] for name in checks}
+    stateful = dict(total=0, passed=0, failures=[])
     for case, output in zip(cases, report.pop('records'), strict=True):
         cls = get_message(case['key'])
         for name in checks:
-            value = output[name]
-            if 'error' in value:
-                diff = value['error']
-            else:
-                observed = value['result']
-                if name != 'python_to_js_plain':
-                    observed = normalize(deserialize_message(base64.b64decode(observed), cls))
-                diff = first_difference(case['plain'], observed)
+            wire_type = None if name == 'python_to_js_plain' else cls
+            diff = compare_result(case['plain'], output[name], wire_type)
             if diff is not None:
                 failures[name].append([case['key'], case['case'], diff])
+        if case.get('steps'):
+            check_steps(stateful, case, output['steps'], cls, seed)
     for name, errors in failures.items():
         report[name] = dict(total=len(cases), passed=len(cases) - len(errors), failures=errors)
+    if not stateful['total']:
+        raise RuntimeError(f'No stateful checks for {mode} generation')
+    report['stateful'] = stateful
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--json', action='store_true', help='Print the full JSON report')
+    parser.add_argument('--seed', type=int, default=1726, help='Replay a stateful verification run')
     args = parser.parse_args()
     if not (ROOT / ADDON).is_file():
         parser.error('Build the Release addon with npm install before running this check')
     by_mode = message_names_by_mode()
     names = sorted(by_mode['standard'] | by_mode['idl'])
-    cases = list(fixtures(names))
+    cases = list(fixtures(names, args.seed))
     reports = {}
     for mode, selected in by_mode.items():
         if not args.json:
-            print(f'Checking {mode} generation against {len(selected)} ROS messages', flush=True)
-        reports[mode] = run([case for case in cases if case['key'] in selected], mode)
+            print(f'Checking {mode} generation against {len(selected)} ROS messages '
+                  f'(seed={args.seed})', flush=True)
+        reports[mode] = run([case for case in cases if case['key'] in selected], mode, args.seed)
         if not args.json:
             for name, check in reports[mode].items():
                 print(f"  {name}: {check['passed']}/{check['total']}")
                 for failure in check['failures']:
                     print('    ' + ' '.join(failure))
     if args.json:
-        print(json.dumps(dict(ros=os.environ['ROS_DISTRO'], messages=names, modes=reports), indent=2))
+        print(json.dumps(dict(ros=os.environ['ROS_DISTRO'], seed=args.seed,
+                              messages=names, modes=reports), indent=2))
     return int(any(check['failures'] for report in reports.values() for check in report.values()))
 
 

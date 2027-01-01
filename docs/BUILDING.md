@@ -109,8 +109,13 @@ for its source format (`.msg` for standard generation, `.idl` for direct IDL).
 Messages with both formats use the same defaults and deterministic samples in
 both modes. IDL-only messages are checked only in IDL mode. A missing expected
 wrapper or a mismatch in either direction, including forwarding through a
-JavaScript plain object, fails the command. Use `npm run --silent test:rosidl -- --json`
-for a machine-readable report.
+JavaScript plain object, fails the command.
+
+For each populated message with fields, the verifier reuses one instance across a seeded sequence of assignments, in-place edits, invalid replacements and resizes as applicable. After each step it checks the previous copy, the JavaScript and native views, and repeated serialization against `rclpy`. It also checks that resized compound sequences release their old buffers.
+
+Pull request and push workflows use `GITHUB_RUN_ID` as the seed. Each new workflow run gets a different seed, while retries and reruns of the same workflow run keep it. Local runs default to `1726`.
+
+Failures include the message type, seed and operations leading to the first mismatch. To replay a failure locally, use the seed from the log, for example `npm run test:rosidl -- --seed 52728715363`. Use `npm run --silent test:rosidl -- --json --seed 52728715363` for a machine-readable report.
 
 ### Nightly compatibility checks
 

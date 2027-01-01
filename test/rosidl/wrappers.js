@@ -62,13 +62,115 @@ function capture(fn) {
   }
 }
 
+function applyStep(message, { op, field, slot, expected, invalidLength }) {
+  const value = structuredClone(expected[field]);
+  if (op === 'assign') {
+    message[field] = value;
+    return;
+  }
+
+  const current = message[field];
+  const Element = current.classType?.elementType;
+  const items = Element ? current.data : current;
+  if (op === 'edit') {
+    items[slot] = Element ? new Element(value[slot]) : value[slot];
+  } else if (op === 'resize') {
+    if (ArrayBuffer.isView(items)) {
+      message[field] = value;
+    } else {
+      items.length = 0;
+      for (const item of value) items.push(Element ? new Element(item) : item);
+    }
+  } else if (op === 'reject') {
+    if (invalidLength !== undefined) {
+      const invalid = Array(invalidLength).fill(value[0]);
+      assert.throws(() => (message[field] = invalid), RangeError);
+    } else {
+      const nested = Element?.ROSMessageDef.fields.find(
+        ({ type }) => !type.isPrimitiveType && !type.isArray
+      );
+      // Fail inside a later element, after earlier elements have been converted.
+      value[value.length - 1] = nested
+        ? { [nested.name]: new message.constructor() }
+        : Element
+          ? null
+          : {};
+      assert.throws(() => (message[field] = value), TypeError);
+    }
+  } else {
+    throw new Error(`Unknown operation: ${op}`);
+  }
+}
+
+function checkSequence(ros, Message, { plain, wire, steps }, retired) {
+  let message;
+  let previous = plain;
+  const results = [];
+  for (const step of steps) {
+    const result = capture(() => {
+      message ??= ros.deserializeMessage(Buffer.from(wire, 'base64'), Message);
+      const copy = new Message(message);
+      const current = message[step.field];
+      if (
+        step.op === 'resize' &&
+        current.constructor.isROSArray &&
+        current.size
+      ) {
+        retired.push({
+          owner: current,
+          buffer: new WeakRef(current._refArray.buffer),
+          results,
+          index: results.length,
+        });
+      }
+      applyStep(message, step);
+      assert.deepEqual(
+        copy.toPlainObject(false),
+        previous,
+        'Copy changed with source'
+      );
+      assert.deepEqual(
+        message.toPlainObject(false),
+        step.expected,
+        'Unexpected state after edit'
+      );
+      const buffer = ros.serializeMessage(message, Message);
+      const decoded = ros.deserializeMessage(buffer, Message);
+      assert.deepEqual(
+        decoded.toPlainObject(false),
+        step.expected,
+        'Round trip changed the message'
+      );
+      const borrowed = Message.createFromRefObject(decoded.refObject);
+      assert.deepEqual(
+        borrowed.toPlainObject(false),
+        step.expected,
+        'Stale native representation'
+      );
+      const repeated = ros.serializeMessage(message, Message);
+      assert.deepEqual(
+        message.toPlainObject(false),
+        step.expected,
+        'Serialization changed the message'
+      );
+      return repeated.toString('base64');
+    });
+    results.push(result);
+    if ('error' in result) break;
+    previous = step.expected;
+  }
+  return results;
+}
+
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'), (_, value) =>
   typeof value?.$big === 'string' ? BigInt(value.$big) : value
 );
 await generator.generateAll();
 const { default: ros } = await import('../../index.js');
 const report = checkWrappers();
-report.records = cases.map(({ key, case: kind, plain, wire }) => {
+const retired = [];
+report.records = cases.map((fixture) => {
+  const { key, case: kind, plain, wire, steps } = fixture;
   const Message = ros.require(key);
   const encode = (msg) => ros.serializeMessage(msg, Message).toString('base64');
   const decoded = capture(() =>
@@ -85,8 +187,22 @@ report.records = cases.map(({ key, case: kind, plain, wire }) => {
       'error' in decoded
         ? decoded
         : capture(() => encode(new Message(decoded.result))),
+    steps: steps?.length
+      ? checkSequence(ros, Message, fixture, retired)
+      : undefined,
   };
 });
+
+// Keep the sequences alive, but let the buffers they replaced become collectible.
+await new Promise(setImmediate);
+global.gc();
+for (const { owner, buffer, results, index } of retired) {
+  if (buffer.deref() && !('error' in results[index])) {
+    results[index] = {
+      error: `${owner.constructor.name} retained its old buffer`,
+    };
+  }
+}
 process.stdout.write(
   JSON.stringify(report, (_, value) =>
     typeof value === 'bigint' ? { $big: String(value) } : value
