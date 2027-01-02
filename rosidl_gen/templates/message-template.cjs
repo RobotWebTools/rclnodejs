@@ -297,10 +297,8 @@ ${
       return `    {
       // ROS 2 represents variable-length arrays as Sequence structs in C.
       const sequence = refObject.${name};
-      if (sequence.is_rosidl_buffer) {
-        throw new TypeError('ROSIDL buffer-backed sequences are not supported');
-      }
-      const { data, size } = sequence;
+      const data = primitiveTypes.getSequenceData(sequence);
+      const size = sequence.size;
       const byteLength = size * ${TypedArray}.BYTES_PER_ELEMENT;
       if (takeOwnership && size) {
         const buffer = rclnodejs.createArrayBufferFromAddress(data.hexAddress(), byteLength);
@@ -322,7 +320,7 @@ ${
     }
     const array = type.isFixedSizeArray
       ? `refObject.${name}`
-      : `refObject.${name}.data`;
+      : `primitiveTypes.getSequenceData(refObject.${name})`;
     const length = type.isFixedSizeArray
       ? type.arraySize
       : `refObject.${name}.size`;
@@ -715,39 +713,25 @@ ${spec.fields
   function generateFreeStructMethod() {
     return spec.fields
       .map((field) => {
+        if (field.type.isArray && !field.type.isFixedSizeArray) {
+          if (field.type.isPrimitiveType) {
+            return `    primitiveTypes.finiSequence('${field.type.type}', refObject.${field.name});`;
+          }
+          return `    if (refObject.${field.name}.capacity !== 0) {
+      ${getWrapperNameByType(field.type)}.ArrayType.freeArray(refObject.${field.name});
+      deallocator.freeStructMember(refObject.${field.name}, ${getWrapperNameByType(field.type)}.refObjectArrayType, 'data');
+    }`;
+        }
         if (isStringType(field.type)) {
           const typeName = getPrimitiveNameByType(field.type);
           if (!field.type.isArray) {
             return `    primitiveTypes.fini${typeName}(refObject.${field.name});`;
           }
-          if (field.type.isFixedSizeArray) {
-            return `    for (let index = 0; index < ${field.type.arraySize}; index++) {
+          return `    for (let index = 0; index < ${field.type.arraySize}; index++) {
       primitiveTypes.fini${typeName}(refObject.${field.name}[index]);
     }`;
-          }
-          return `    primitiveTypes.fini${typeName}Sequence(refObject.${field.name});`;
         }
-        if (
-          field.type.isArray &&
-          !field.type.isFixedSizeArray &&
-          field.type.isPrimitiveType
-        ) {
-          if (field.type.type === 'uint8') {
-            return `    primitiveTypes.finiUInt8Sequence(refObject.${field.name});`;
-          }
-          return `    if (refObject.${field.name}.capacity !== 0) {
-      deallocator.freeStructMember(refObject.${field.name}, ${field.type.type}Sequence, 'data');
-    }`;
-        } else if (field.type.isArray && !field.type.isFixedSizeArray) {
-          return `    if (refObject.${field.name}.capacity !== 0) {
-      ${getWrapperNameByType(field.type)}.ArrayType.freeArray(refObject.${field.name});
-      deallocator.freeStructMember(refObject.${field.name}, ${getWrapperNameByType(field.type)}.refObjectArrayType, 'data');
-    }`;
-        } else if (
-          field.type.isArray &&
-          !field.type.isPrimitiveType &&
-          field.type.isFixedSizeArray
-        ) {
+        if (field.type.isArray && !field.type.isPrimitiveType) {
           return `    for (let i = 0; i < ${field.type.arraySize}; i++) {
       ${getWrapperNameByType(field.type)}.freeStruct(refObject.${field.name}[i]);
     }`;

@@ -17,9 +17,21 @@ import sinon from 'sinon';
 import rclnodejs from '../index.js';
 import native from '../lib/native_loader.js';
 import deallocator from '../rosidl_gen/deallocator.cjs';
+import primitiveTypes from '../rosidl_gen/primitive_types.cjs';
 import ref from '../third_party/ref-napi/index.js';
 
 const { serializeMessage, deserializeMessage } = rclnodejs;
+
+function trackSequenceReleases(sandbox) {
+  const addresses = [];
+  const fini = primitiveTypes.finiSequence;
+  sandbox.stub(primitiveTypes, 'finiSequence').callsFake((type, sequence) => {
+    const data = ref.readPointer(sequence.ref(), 0, 0);
+    if (!ref.isNull(data)) addresses.push(data.hexAddress());
+    fini(type, sequence);
+  });
+  return addresses;
+}
 
 describe('rclnodejs publisher test suite', function () {
   it('rebinds copied sequence pointers to the destination storage', function () {
@@ -87,25 +99,31 @@ describe('rclnodejs publisher test suite', function () {
     assert.deepStrictEqual(received.char_values, Uint8Array.from(values));
   });
 
-  it('clears untransferred uint8 and char sequences during raw cleanup', function () {
+  it('clears untransferred primitive sequences during raw cleanup', function () {
     const Message = rclnodejs.require('test_msgs/msg/UnboundedSequences');
-    const buffer = serializeMessage(
-      new Message({ uint8_values: [1, 2], char_values: [65, 66] }),
-      Message
-    );
+    const values = {
+      uint8_values: [1, 2],
+      char_values: [65, 66],
+      byte_values: [0, 255],
+      int32_values: [-1, 42],
+      int64_values: [1n, 2n],
+      bool_values: [true, false],
+    };
+    const buffer = serializeMessage(new Message(values), Message);
     const { pkgName, subFolder, interfaceName } = Message.type();
     const raw = new Message();
     const storage = raw.toRawROS();
-    const { uint8_values, char_values } = raw.refObject;
+    const sequences = Object.keys(values).map((key) => raw.refObject[key]);
     try {
       native.deserialize(pkgName, subFolder, interfaceName, buffer, storage);
-      assert.strictEqual(uint8_values.size, 2);
-      assert.strictEqual(char_values.size, 2);
+      for (const sequence of sequences) {
+        assert.strictEqual(sequence.size, 2);
+      }
     } finally {
       Message.destroyRawROS(raw);
     }
-    for (const sequence of [uint8_values, char_values]) {
-      assert.ok(ref.isNull(sequence.data));
+    for (const sequence of sequences) {
+      assert.ok(ref.isNull(ref.readPointer(sequence.ref(), 0, 0)));
       assert.strictEqual(sequence.size, 0);
       assert.strictEqual(sequence.capacity, 0);
     }
@@ -118,11 +136,14 @@ describe('rclnodejs publisher test suite', function () {
     });
     const buffer = serializeMessage(message, Message);
     const { pkgName, subFolder, interfaceName } = Message.type();
-    const free = sinon.spy(deallocator, 'freeStructMember');
+    const sandbox = sinon.createSandbox();
+    const free = sandbox.spy(deallocator, 'freeStructMember');
+    const released = trackSequenceReleases(sandbox);
     try {
       for (const size of [0, 1]) {
         const raw = new Message();
         const storage = raw.toRawROS();
+        let expected;
         try {
           native.deserialize(
             pkgName,
@@ -131,16 +152,21 @@ describe('rclnodejs publisher test suite', function () {
             buffer,
             storage
           );
-          raw.refObject.points.size = size;
+          const points = raw.refObject.points;
+          const data = points.data;
+          data.length = points.size;
+          expected = Array.from(data, (p) => p.positions.data.hexAddress());
+          points.size = size;
         } finally {
           Message.destroyRawROS(raw);
         }
-        // Both positions buffers and the parent points allocation.
-        assert.strictEqual(free.callCount, 3);
+        assert.deepStrictEqual(released, expected);
+        assert.strictEqual(free.callCount, 1);
+        released.length = 0;
         free.resetHistory();
       }
     } finally {
-      free.restore();
+      sandbox.restore();
     }
   });
 
@@ -154,23 +180,14 @@ describe('rclnodejs publisher test suite', function () {
       const transfer = sandbox.stub(native, 'createArrayBufferFromAddress');
       transfer.callThrough();
       transfer.onSecondCall().throws(error);
-      const release = deallocator.freeStructMember;
-      const free = sandbox
-        .stub(deallocator, 'freeStructMember')
-        .callsFake((sequence, type, name) => {
-          assert.strictEqual(
-            sequence.data.hexAddress(),
-            transfer.secondCall.args[0]
-          );
-          release(sequence, type, name);
-        });
+      const released = trackSequenceReleases(sandbox);
 
       assert.throws(
         () => deserializeMessage(buffer, Scan),
         (err) => err === error
       );
       assert.strictEqual(transfer.callCount, 2);
-      assert.strictEqual(free.callCount, 1);
+      assert.deepStrictEqual(released, [transfer.secondCall.args[0]]);
     } finally {
       sandbox.restore();
     }

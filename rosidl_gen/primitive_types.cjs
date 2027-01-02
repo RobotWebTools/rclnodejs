@@ -105,16 +105,16 @@ function finiWString(str) {
   rclnodejs.finiWString(ref.ref(str.ref()));
 }
 
-function finiStringSequence(sequence) {
-  rclnodejs.finiStringSequence(ref.ref(sequence.ref()));
+function getSequenceData(sequence) {
+  if (sequence.is_rosidl_buffer) {
+    throw new TypeError('ROSIDL buffer-backed sequences are not supported');
+  }
+  return sequence.data;
 }
 
-function finiWStringSequence(sequence) {
-  rclnodejs.finiWStringSequence(ref.ref(sequence.ref()));
-}
-
-function finiUInt8Sequence(sequence) {
-  rclnodejs.finiUInt8Sequence(ref.ref(sequence.ref()));
+function finiSequence(type, sequence) {
+  // Only ROSIDL knows whether an opaque buffer is owned, even at zero capacity.
+  rclnodejs.sequenceFinalizers[type](ref.ref(sequence.ref()));
 }
 
 module.exports = {
@@ -146,7 +146,6 @@ module.exports = {
   ),
   finiString,
   finiWString,
-  finiStringSequence,
-  finiWStringSequence,
-  finiUInt8Sequence,
+  getSequenceData,
+  finiSequence,
 };

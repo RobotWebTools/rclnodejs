@@ -14,7 +14,9 @@
 
 import assert from 'assert';
 import deepEqual from 'deep-equal';
+import sinon from 'sinon';
 import rclnodejs from '../index.js';
+import deallocator from '../rosidl_gen/deallocator.cjs';
 import translator from '../rosidl_gen/message_translator.cjs';
 import ref from '../third_party/ref-napi/index.js';
 import * as arrayGen from './array_generator.js';
@@ -36,35 +38,50 @@ describe('rclnodejs message communication', function () {
     if (DistroUtils.getDistroId() < DistroUtils.DistroId.LYRICAL) {
       this.skip();
     }
-    const Message = rclnodejs.require('std_msgs/msg/UInt8MultiArray');
-    const bytes = Buffer.from([12, 34, 255]);
-    for (const owned of [false, true]) {
-      const raw = new Message();
-      raw.toRawROS();
-      const sequence = raw.refObject.data;
-      sequence.data = owned ? null : bytes;
-      sequence.size = owned ? 0 : bytes.length;
-      sequence.is_rosidl_buffer = true;
-      sequence.owns_rosidl_buffer = owned;
-      try {
-        assert.throws(
-          () => new Message().deserialize(raw.refObject),
-          /ROSIDL buffer-backed sequences are not supported/
-        );
-        assert.throws(
-          () => Message.createFromRefObject(raw.refObject),
-          /ROSIDL buffer-backed sequences are not supported/
-        );
-      } finally {
-        Message.destroyRawROS(raw);
+    const Message = rclnodejs.require('test_msgs/msg/UnboundedSequences');
+    const bytes = Buffer.alloc(8, 42);
+    const sandbox = sinon.createSandbox();
+    // Never let a regression pass the borrowed Node buffer to free().
+    const free = sandbox.stub(deallocator, 'freeStructMember');
+    try {
+      for (const type of ['uint8', 'byte', 'int32', 'bool', 'int64']) {
+        for (const owned of [false, true]) {
+          const raw = new Message();
+          raw.toRawROS();
+          const sequence = raw.refObject[`${type}_values`];
+          if (!owned) {
+            ref.writePointer(sequence.ref(), 0, bytes);
+            sequence.size = 1;
+            sequence.capacity = 1;
+          }
+          sequence.is_rosidl_buffer = true;
+          sequence.owns_rosidl_buffer = owned;
+          try {
+            assert.throws(
+              () => new Message().deserialize(raw.refObject),
+              /ROSIDL buffer-backed sequences are not supported/,
+              type
+            );
+            assert.throws(
+              () => Message.createFromRefObject(raw.refObject),
+              /ROSIDL buffer-backed sequences are not supported/,
+              type
+            );
+          } finally {
+            Message.destroyRawROS(raw);
+          }
+          assert.ok(free.notCalled, type);
+          assert.ok(ref.isNull(ref.readPointer(sequence.ref(), 0, 0)), type);
+          assert.strictEqual(sequence.size, 0, type);
+          assert.strictEqual(sequence.capacity, 0, type);
+          assert.strictEqual(sequence.is_rosidl_buffer, false, type);
+          assert.strictEqual(sequence.owns_rosidl_buffer, false, type);
+        }
       }
-      assert.ok(ref.isNull(sequence.data));
-      assert.strictEqual(sequence.size, 0);
-      assert.strictEqual(sequence.capacity, 0);
-      assert.strictEqual(sequence.is_rosidl_buffer, false);
-      assert.strictEqual(sequence.owns_rosidl_buffer, false);
+    } finally {
+      sandbox.restore();
     }
-    assert.deepStrictEqual(bytes, Buffer.from([12, 34, 255]));
+    assert.deepStrictEqual(bytes, Buffer.alloc(8, 42));
   });
 
   it('rejects message objects in primitive boolean arrays', function () {
