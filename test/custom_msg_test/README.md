@@ -12,6 +12,8 @@ A test message that contains the position of a point in free space with addition
 - `float64 y` - Y coordinate
 - `float64 z` - Z coordinate
 - `string data` - Additional string data
+- `int64 offset` and `uint64 count` - Defaults outside the JavaScript safe integer range
+- `MAX_OFFSET` and `MAX_COUNT` - Signed and unsigned 64-bit maxima
 
 ## Usage
 

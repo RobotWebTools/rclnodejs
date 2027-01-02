@@ -37,12 +37,11 @@ describe('Compound types', function () {
     const Byte = rclnodejs.require('std_msgs').msg.Byte;
     const ByteArray = Byte.ArrayType;
     let msg = new ByteArray(3);
-    msg.fill([1, 2, 3]);
+    const values = [{ data: 1 }, { data: 2 }, { data: 3 }];
+    msg.fill(values);
 
-    assert.deepStrictEqual(msg.data.length, 3);
-    assert.deepStrictEqual(msg.data[0], 1);
-    assert.deepStrictEqual(msg.data[1], 2);
-    assert.deepStrictEqual(msg.data[2], 3);
+    assert.ok(msg.data[0] instanceof Byte);
+    assert.deepStrictEqual(msg.toPlainObject(), values);
   });
 
   it('Object with Header', function () {

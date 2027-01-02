@@ -17,7 +17,9 @@
 #include <node_version.h>
 #include <rcl/arguments.h>
 #include <rcl/rcl.h>
+#include <rosidl_runtime_c/primitives_sequence_functions.h>
 #include <rosidl_runtime_c/string_functions.h>
+#include <rosidl_runtime_c/u16string_functions.h>
 
 #include <memory>
 #include <string>
@@ -81,15 +83,33 @@ Napi::Value RemoveROSArgs(const Napi::CallbackInfo& info) {
   return result;
 }
 
-Napi::Value InitString(const Napi::CallbackInfo& info) {
-  Napi::Env env = info.Env();
+template <typename Type>
+Napi::Function RosidlInitializer(Napi::Env env, bool (*init)(Type*)) {
+  return Napi::Function::New(env, [init](const Napi::CallbackInfo& info) {
+    if (!info[0].IsBuffer() ||
+        info[0].As<Napi::Buffer<char>>().Length() < sizeof(Type)) {
+      Napi::TypeError::New(info.Env(), "Expected a ROSIDL struct buffer")
+          .ThrowAsJavaScriptException();
+      return;
+    }
+    if (!init(info[0].As<Napi::Buffer<Type>>().Data())) {
+      Napi::Error::New(info.Env(), "Failed to initialize ROSIDL struct")
+          .ThrowAsJavaScriptException();
+    }
+  });
+}
 
-  void* buffer = info[0].As<Napi::Buffer<char>>().Data();
-  rosidl_runtime_c__String* ptr =
-      reinterpret_cast<rosidl_runtime_c__String*>(buffer);
-
-  rosidl_runtime_c__String__init(ptr);
-  return env.Undefined();
+template <typename Type>
+Napi::Function RosidlFinalizer(Napi::Env env, void (*fini)(Type*)) {
+  return Napi::Function::New(env, [fini](const Napi::CallbackInfo& info) {
+    if (!info[0].IsBuffer() ||
+        info[0].As<Napi::Buffer<char>>().Length() != sizeof(Type*)) {
+      Napi::TypeError::New(info.Env(), "Expected a ROSIDL pointer buffer")
+          .ThrowAsJavaScriptException();
+      return;
+    }
+    fini(*info[0].As<Napi::Buffer<Type*>>().Data());
+  });
 }
 
 inline char* GetBufAddr(Napi::Value buf) {
@@ -147,7 +167,34 @@ Napi::Value CreateArrayBufferCleaner(const Napi::CallbackInfo& info) {
 }
 
 Napi::Object InitBindings(Napi::Env env, Napi::Object exports) {
-  exports.Set("initString", Napi::Function::New(env, InitString));
+  exports.Set("initString",
+              RosidlInitializer(env, rosidl_runtime_c__String__init));
+  exports.Set("initWString",
+              RosidlInitializer(env, rosidl_runtime_c__U16String__init));
+  exports.Set("finiString",
+              RosidlFinalizer(env, rosidl_runtime_c__String__fini));
+  exports.Set("finiWString",
+              RosidlFinalizer(env, rosidl_runtime_c__U16String__fini));
+  Napi::Object sequence_finalizers = Napi::Object::New(env);
+  auto add_finalizer = [&](const char* type, auto fini) {
+    sequence_finalizers.Set(type, RosidlFinalizer(env, fini));
+  };
+  add_finalizer("bool", rosidl_runtime_c__boolean__Sequence__fini);
+  add_finalizer("byte", rosidl_runtime_c__octet__Sequence__fini);
+  add_finalizer("char", rosidl_runtime_c__char__Sequence__fini);
+  add_finalizer("int8", rosidl_runtime_c__int8__Sequence__fini);
+  add_finalizer("uint8", rosidl_runtime_c__uint8__Sequence__fini);
+  add_finalizer("int16", rosidl_runtime_c__int16__Sequence__fini);
+  add_finalizer("uint16", rosidl_runtime_c__uint16__Sequence__fini);
+  add_finalizer("int32", rosidl_runtime_c__int32__Sequence__fini);
+  add_finalizer("uint32", rosidl_runtime_c__uint32__Sequence__fini);
+  add_finalizer("int64", rosidl_runtime_c__int64__Sequence__fini);
+  add_finalizer("uint64", rosidl_runtime_c__uint64__Sequence__fini);
+  add_finalizer("float32", rosidl_runtime_c__float__Sequence__fini);
+  add_finalizer("float64", rosidl_runtime_c__double__Sequence__fini);
+  add_finalizer("string", rosidl_runtime_c__String__Sequence__fini);
+  add_finalizer("wstring", rosidl_runtime_c__U16String__Sequence__fini);
+  exports.Set("sequenceFinalizers", sequence_finalizers);
   exports.Set("freeMemeoryAtOffset",
               Napi::Function::New(env, FreeMemeoryAtOffset));
   exports.Set("createArrayBufferFromAddress",

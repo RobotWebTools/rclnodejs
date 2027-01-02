@@ -16,9 +16,6 @@ import assert from 'assert';
 import rclnodejs from '../index.js';
 import { assertThrowsError } from './utils.js';
 
-// In IDL mode, .msg 'char' type is mapped to 'uint8' (they are identical in IDL spec)
-const useIDL = process.argv.includes('--idl');
-
 describe('Rclnodejs message type data testing', function () {
   this.timeout(60 * 1000);
 
@@ -61,40 +58,17 @@ describe('Rclnodejs message type data testing', function () {
     assert.deepStrictEqual(typeof msg.data, 'number');
     assert.deepStrictEqual(msg.data, 65);
 
-    if (useIDL) {
-      // In IDL mode, Char is uint8 [0, 255]
+    msg.data = 255;
+    assert.strictEqual(msg.data, 255);
+
+    for (const value of [-1, 256]) {
       assertThrowsError(
         () => {
-          msg.data = -1;
+          msg.data = value;
         },
         [TypeError, RangeError],
         'out of range',
         'Char (uint8) should be in [0, 255]'
-      );
-      assertThrowsError(
-        () => {
-          msg.data = 256;
-        },
-        [TypeError, RangeError],
-        'out of range',
-        'Char (uint8) should be in [0, 255]'
-      );
-    } else {
-      assertThrowsError(
-        () => {
-          msg.data = -129;
-        },
-        [TypeError, RangeError],
-        'out of bounds',
-        'Char should be in [-128, 127]'
-      );
-      assertThrowsError(
-        () => {
-          msg.data = 128;
-        },
-        [TypeError, RangeError],
-        'out of bounds',
-        'Char should be in [-128, 127]'
       );
     }
   });

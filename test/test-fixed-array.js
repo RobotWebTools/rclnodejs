@@ -15,10 +15,6 @@
 import assert from 'assert';
 import rclnodejs from '../index.js';
 
-// In IDL mode, .msg 'char' type is mapped to 'uint8' (they are identical in IDL spec)
-const useIDL = process.argv.includes('--idl');
-const CharArrayType = useIDL ? Uint8Array : Int8Array;
-
 describe('Test message which has a fixed array of 36', function () {
   this.timeout(60 * 1000);
 
@@ -81,6 +77,25 @@ describe('Test message which has a fixed array of 36', function () {
     rclnodejs.shutdown();
   });
 
+  it('initializes fixed arrays at their declared lengths', function () {
+    const Pose = rclnodejs.require('geometry_msgs/msg/PoseWithCovariance');
+    const pose = new Pose();
+    assert.deepStrictEqual(pose.covariance, new Float64Array(36));
+    pose.covariance[35] = 1.5;
+    assert.strictEqual(new Pose(pose.toPlainObject()).covariance[35], 1.5);
+
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const arrays = new Arrays();
+    assert.deepStrictEqual(arrays.bool_values, [false, false, false]);
+    assert.deepStrictEqual(arrays.int64_values, [0n, 0n, 0n]);
+    assert.deepStrictEqual(arrays.uint64_values, [0n, 0n, 0n]);
+    assert.deepStrictEqual(arrays.bool_values_default, [false, true, false]);
+    const plain = arrays.toPlainObject();
+    assert.deepStrictEqual(plain.constants_values, [{}, {}, {}]);
+    assert.throws(() => (arrays.constants_values = []), RangeError);
+    assert.deepStrictEqual(new Arrays(plain).toPlainObject(), plain);
+  });
+
   it('Assigned with an array of 36', function (done) {
     const node = rclnodejs.createNode('set_map_client');
     node.createService(
@@ -130,6 +145,22 @@ describe('Test message which has a fixed array of 36', function () {
     done();
   });
 
+  it('copies messages with fixed arrays on fill', function () {
+    const Arrays = rclnodejs.require('test_msgs/msg/Arrays');
+    const source = new Arrays();
+    source.basic_types_values = [{ int32_value: 87 }, {}, {}];
+
+    const messages = new Arrays.ArrayType();
+    messages.fill([source, source]);
+    messages.data[1].basic_types_values.data[0].int32_value = 4;
+
+    assert.strictEqual(
+      messages.data[0].basic_types_values.data[0].int32_value,
+      87
+    );
+    assert.strictEqual(source.basic_types_values.data[0].int32_value, 87);
+  });
+
   it('Tested with different kinds of fixed array', function (done) {
     const bacicType = {
       bool_value: true,
@@ -166,7 +197,7 @@ describe('Test message which has a fixed array of 36', function () {
     const msg = {
       bool_values: [true, false, true],
       byte_values: Uint8Array.from([127, 125, 100]),
-      char_values: CharArrayType.from([127, 125, 100]),
+      char_values: Uint8Array.from([127, 128, 255]),
       float32_values: Float32Array.from([1.1, 2.2, 3.3]),
       float64_values: Float64Array.from([1.1, 2.2, 3.3]),
       int8_values: Int8Array.from([1, 2, 3]),
@@ -188,7 +219,7 @@ describe('Test message which has a fixed array of 36', function () {
     const expected = {
       bool_values: [true, false, true],
       byte_values: Uint8Array.from([127, 125, 100]),
-      char_values: CharArrayType.from([127, 125, 100]),
+      char_values: Uint8Array.from([127, 128, 255]),
       float32_values: Float32Array.from([1.1, 2.2, 3.3]),
       float64_values: Float64Array.from([1.1, 2.2, 3.3]),
       int8_values: Int8Array.from([1, 2, 3]),
@@ -204,7 +235,7 @@ describe('Test message which has a fixed array of 36', function () {
       defaults_values: [defaultValue, defaultValue, defaultValue],
       bool_values_default: [false, true, false],
       byte_values_default: Uint8Array.from([0, 1, 255]),
-      char_values_default: CharArrayType.from([0, 1, 127]),
+      char_values_default: Uint8Array.from([0, 1, 127]),
       float32_values_default: Float32Array.from([1.125, 0.0, -1.125]),
       float64_values_default: Float64Array.from([3.1415, 0.0, -3.1415]),
       int8_values_default: Int8Array.from([0, 127, -128]),
@@ -217,7 +248,7 @@ describe('Test message which has a fixed array of 36', function () {
       uint64_values_default: [0n, 1n, 18446744073709551615n],
       string_values_default: ['', 'max value', 'min value'],
       alignment_check: 100,
-      constants_values: [],
+      constants_values: [{}, {}, {}],
     };
 
     const node = rclnodejs.createNode('fixed_arrays');
